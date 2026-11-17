@@ -1,93 +1,93 @@
 # TaskFlow
 
-Hub pessoal em Next.js, React, TypeScript, shadcn-ui e Supabase para gerenciar tarefas e apontamentos de horas.
+A personal hub built with Next.js, React, TypeScript, shadcn-ui, and Supabase for managing tasks and time tracking.
 
-## Documentação
+## Documentation
 
-- [Escopo e regras do MVP de apontamento de horas](docs/time-tracking/mvp-scope.md)
-- [ADR-0001 — Monólito modular](docs/adr/0001-modular-monolith.md)
-- [Estratégia de testes do domínio de horas](docs/time-tracking/testing-strategy.md)
+- [Scope and Rules for the Time Tracking MVP](docs/time-tracking/mvp-scope.md)
+- [ADR-0001 — Modular Monolith](docs/adr/0001-modular-monolith.md)
+- [Time Tracking Domain Testing Strategy](docs/time-tracking/testing-strategy.md)
 
-## Como rodar
+## How to Run
 
-1. Instale as dependências:
+1. Install the dependencies:
 
 ```bash
 npm install
 ```
 
-2. Crie `.env.local` usando `.env.example` como base. Para o banco local, substitua os valores pelos exibidos por `npm run supabase:status`; para o banco remoto, use as credenciais do projeto:
+2. Create `.env.local` using `.env.example` as a template. For the local database, replace the values with those displayed by `npm run supabase:status`; for the remote database, use the project’s credentials:
 
 ```bash
 NEXT_PUBLIC_SUPABASE_URL=https://seu-projeto.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=sua-chave-anonima
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anonymous-key
 ```
 
-3. Inicie e reconstrua o banco local:
+3. Start and reset the local database:
 
 ```bash
 npm run supabase:start
 npm run supabase:db:reset
 ```
 
-4. Rode o projeto:
+4. Run the project:
 
 ```bash
 npm run dev
 ```
 
-## Telas
+## Screens
 
-- `/login`: login e cadastro por e-mail/senha ou acesso com Google.
-- `/dashboard`: entrada do hub para os domínios de tarefas e horas.
-- `/status`: cadastro e tabela de acompanhamento das tarefas.
-- `/environments`: matriz de disponibilidade, análise de compatibilidade e comparação opcional entre Frontend e Backend por ambiente.
-- `/sprints`: hub da sprint atual ou selecionada, com tarefas, indicadores,
-  objetivo, critérios de sucesso, observações e links úteis.
-- `/future-tasks`: cadastro e acompanhamento de tarefas ainda sem planejamento definido.
-- `/queries`: biblioteca de queries, favoritos e pastas.
-- `/queries/new`: criação de uma query com prévia dos resultados.
-- `/queries/[id]`: tarefas encontradas pela query salva e edição dos critérios.
-- `/settings`: edição das tags de Status e Ambiente e gerenciamento de sprints.
-- `/time-tracking`: estrutura reservada para a visão geral de horas.
-- `/time-tracking/entries`: estrutura reservada para lançamentos e histórico.
-- `/time-tracking/categories`: estrutura reservada para categorias editáveis.
-- `/time-tracking/settings`: estrutura reservada para meta diária e preferências.
+- `/login`: Login and registration via email/password or Google sign-in.
+- `/dashboard`: Hub entry point for task and time tracking.
+- `/status`: Task registration and tracking table.
+- `/environments`: availability matrix, compatibility analysis, and optional comparison between Frontend and Backend by environment.
+- `/sprints`: hub for the current or selected sprint, with tasks, metrics,
+  objective, success criteria, notes, and useful links.
+- `/future-tasks`: registration and tracking of tasks that do not yet have a defined plan.
+- `/queries`: library of queries, favorites, and folders.
+- `/queries/new`: create a query with a preview of the results.
+- `/queries/[id]`: view tasks found by the saved query and edit the criteria.
+- `/settings`: edit Status and Environment tags and manage sprints.
+- `/time-tracking`: structure reserved for the time overview.
+- `/time-tracking/entries`: structure reserved for entries and history.
+- `/time-tracking/categories`: structure reserved for editable categories.
+- `/time-tracking/settings`: structure reserved for daily goals and preferences.
 
 ## Supabase
 
-O banco é reconstruído pelas migrations em `supabase/migrations`, enquanto `supabase/schemas` mantém a organização declarativa por domínio. As tabelas usam RLS com `auth.uid()` para que cada conta acesse apenas os próprios registros.
+The database is rebuilt using the migrations in `supabase/migrations`, while `supabase/schemas` maintains the declarative organization by domain. The tables use RLS with `auth.uid()` so that each account can access only its own records.
 
-No painel do Supabase:
+In the Supabase dashboard:
 
-1. Mantenha o provedor de e-mail habilitado em **Authentication > Providers**.
-2. Habilite o Google e informe o Client ID e o Client Secret criados no Google Cloud.
-3. No Google Cloud, use `https://SEU-PROJECT-REF.supabase.co/auth/v1/callback` como URI de redirecionamento autorizada.
-4. Em **Authentication > URL Configuration**, configure a URL da aplicação e permita o caminho `/status` entre as URLs de redirecionamento.
+1. Keep the email provider enabled under **Authentication > Providers**.
+2. Enable Google and enter the Client ID and Client Secret you created in Google Cloud.
+3. In Google Cloud, use `https://SEU-PROJECT-REF.supabase.co/auth/v1/callback` as the authorized redirect URI.
+4. Under **Authentication > URL Configuration**, configure the application URL and allow the `/status` path among the redirect URLs.
 
-O schema recria as chaves para `auth.users` com `NOT VALID` para não apagar nem bloquear registros do antigo acesso compartilhado. Esses registros legados precisam ser atribuídos manualmente a uma conta real antes de validar as constraints.
+The schema recreates the keys for `auth.users` with `NOT VALID` to avoid deleting or blocking records from the old shared access. These legacy records must be manually assigned to a real account before validating the constraints.
 
-## Rastreamento de ambientes
+## Environment Tracking
 
-A rota `/environments` concentra as tarefas atuais em uma matriz com Local/Sem ambiente, Desenvolvimento, Homologação e Produção. Cada status pode ser alternado diretamente na célula e usa a mesma relação `task_environment_statuses` do monitoramento individual disponível em `/status`.
+The `/environments` route consolidates current tasks into a matrix with Local/No Environment, Development, Staging, and Production. Each status can be toggled directly in the cell and uses the same `task_environment_statuses` relationship as the individual monitoring available at `/status`.
 
-A visão `Frontend × Backend` usa um ambiente por vez e compara somente as áreas selecionadas na tarefa. Tarefas de uma única área mostram a outra como não aplicável, enquanto tarefas com as duas áreas podem ser classificadas como alinhadas, adiantadas, incompletas ou bloqueadas. Os estados ficam em `task_environment_area_statuses`; a ausência de uma área em `task_statuses.areas` significa que ela não participa da tarefa.
+The `Frontend × Backend` view uses one environment at a time and compares only the areas selected in the task. Tasks from a single area show the other as not applicable, while tasks involving both areas can be classified as aligned, ahead, incomplete, or blocked. The statuses are stored in `task_environment_area_statuses`; the absence of an area in `task_statuses.areas` means that it is not part of the task.
 
-As tags padrão ausentes são criadas de forma idempotente ao carregar a rota, inclusive para contas existentes. Variações já cadastradas, como `Homologação`, `HMG`, `Produção` ou `Prod`, são reconhecidas sem duplicar a tag.
+Missing default tags are created idempotently when the route is loaded, including for existing accounts. Variations that have already been registered, such as `Homologation`, `HMG`, `Production`, or `Prod`, are recognized without duplicating the tag.
 
-A análise considera incompatível uma tarefa que avançou para Homologação sem Desenvolvimento, chegou a Produção sem Homologação ou cujo ambiente atual não está marcado como disponível. Tarefas sem nenhum ambiente disponível são identificadas separadamente como sem rastreamento. O percentual de organização considera apenas as tarefas classificadas como compatíveis.
+The analysis considers a task incompatible if it has progressed to Approval without Development, reached Production without Approval, or if its current environment is not marked as available. Tasks with no available environments are identified separately as untracked. The organization percentage considers only tasks classified as compatible.
 
 ## Queries
 
-As tabelas de queries guardam os critérios, favoritos e pastas de cada conta; nenhuma tarefa é copiada para uma query.
+The query tables store the criteria, favorites, and folders for each account; no tasks are copied to a query.
 
-Na biblioteca, use **Criar nova query**, informe o nome e adicione condições. Escolha **Todas (E)** para exigir todas as condições ou **Qualquer uma (OU)** para aceitar pelo menos uma. Sem condições, a query retorna todas as tarefas da conta, incluindo tarefas futuras. É possível consultar nome, Azure, links Azure/LiveOps, sprint, IDs, status, ambiente, tarefa futura e data de criação.
+In the library, use **Create New Query**, enter a name, and add conditions. Choose **All (AND)** to require all conditions or **Any (OR)** to accept at least one. Without conditions, the query returns all tasks in the account, including future tasks. You can filter by name, Azure, Azure/LiveOps links, sprint, IDs, status, environment, future task, and creation date.
 
-Os operadores disponíveis dependem do campo: comparação de texto, contém, não contém, começa com, vazio/não vazio, datas e booleanos. Textos ignoram diferenças de maiúsculas e acentos; datas usam o dia no fuso local do navegador. Cada query aceita até 50 condições. A prévia do editor usa o rascunho; **Salvar** persiste as alterações. Ao abrir a query ou atualizar os resultados, o app lê as tarefas atuais da conta, percorrendo todas as páginas do Supabase.
+The available operators depend on the field: text comparison, contains, does not contain, starts with, empty/not empty, dates, and Booleans. Text is case-insensitive and ignores accents; dates use the day in the browser’s local time zone. Each query accepts up to 50 conditions. The editor preview uses the draft; **Save** persists the changes. When you open the query or refresh the results, the app reads the account’s current tasks, scrolling through all Supabase pages.
 
-Use a estrela para favoritar, o menu lateral da biblioteca para filtrar por pasta e o campo de pasta do editor para mover uma query. Pastas podem ser criadas, renomeadas e excluídas. Excluir uma pasta move suas queries para **Sem pasta**; excluir uma query mantém suas tarefas.
+Use the star to favorite, the library’s side menu to filter by folder, and the editor’s folder field to move a query. Folders can be created, renamed, and deleted. Deleting a folder moves its queries to **No Folder**; deleting a query preserves its tasks.
 
-Testes dos filtros e da persistência (sem depender de uma conexão externa):
+Filter and persistence tests (without relying on an external connection):
 
 ```powershell
 node --test tests/*.test.cjs
