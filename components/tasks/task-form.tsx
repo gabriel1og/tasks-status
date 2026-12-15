@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { Check, Plus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { ModalPortal } from "@/components/ui/modal-portal";
 import { TaskGithubFields } from "@/components/tasks/task-github-cell";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -184,156 +185,158 @@ export function TaskFormModal({
   }, [onClose]);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="task-form-title"
-      onMouseDown={onClose}
-    >
-      <form
-        className="flex max-h-[calc(100vh-2rem)] w-full max-w-3xl flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-lg"
-        onMouseDown={(event) => event.stopPropagation()}
-        onSubmit={onSubmit}
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="task-form-title"
+        onMouseDown={onClose}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-4">
-          <div className="min-w-0 space-y-1">
-            <h2 id="task-form-title" className="text-lg font-semibold">
-              {title}
-            </h2>
-            {isEditing && taskName ? (
-              <p className="truncate text-sm text-muted-foreground">
-                {taskName}
+        <form
+          className="flex max-h-[calc(100vh-2rem)] w-full max-w-3xl flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-lg"
+          onMouseDown={(event) => event.stopPropagation()}
+          onSubmit={onSubmit}
+        >
+          <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-4">
+            <div className="min-w-0 space-y-1">
+              <h2 id="task-form-title" className="text-lg font-semibold">
+                {title}
+              </h2>
+              {isEditing && taskName ? (
+                <p className="truncate text-sm text-muted-foreground">
+                  {taskName}
+                </p>
+              ) : null}
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={onClose}
+              disabled={isSaving}
+              aria-label={`Fechar ${title.toLocaleLowerCase("pt-BR")}`}
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+
+          <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
+            <TaskFormSection title="Identificação">
+              <TaskTextField
+                label="Nome"
+                value={taskForm.nome}
+                onChange={(value) => onFieldChange("nome", value)}
+                className="sm:col-span-2"
+                required
+                autoFocus
+              />
+              <TaskTextField
+                label="Azure"
+                value={taskForm.azure}
+                onChange={(value) => onFieldChange("azure", value)}
+                placeholder="#12345"
+              />
+              <TaskTextField
+                label="Link Azure"
+                value={taskForm.azure_url}
+                onChange={(value) => onFieldChange("azure_url", value)}
+                placeholder="https://dev.azure.com/..."
+              />
+              <TaskTextField
+                label="LiveOps"
+                value={taskForm.liveops_url}
+                onChange={(value) => onFieldChange("liveops_url", value)}
+                placeholder="https://..."
+                className="sm:col-span-2"
+              />
+            </TaskFormSection>
+
+            {!isFutureTask ? (
+              <TaskFormSection title="Desenvolvimento">
+                <Field label="GitHub" className="sm:col-span-2">
+                  <TaskGithubFields
+                    references={taskForm.github_references}
+                    onChange={(references) =>
+                      onFieldChange("github_references", references)
+                    }
+                  />
+                </Field>
+                <TaskAreasField
+                  areas={taskForm.areas}
+                  onChange={(areas) => onFieldChange("areas", areas)}
+                />
+                <SprintSelectField
+                  label="Sprint"
+                  value={taskForm.sprint_id}
+                  sprints={sprints}
+                  onChange={(value) => onFieldChange("sprint_id", value)}
+                />
+              </TaskFormSection>
+            ) : null}
+
+            <TaskFormSection title="Classificação e ambientes">
+              <TaskTypeSelectField
+                label="Tipo"
+                value={taskForm.task_type}
+                onChange={(value) => onFieldChange("task_type", value)}
+              />
+              {!isFutureTask ? (
+                <TagSelectField
+                  label="Status"
+                  value={taskForm.status}
+                  options={statusTags}
+                  onChange={(value) => onFieldChange("status", value)}
+                />
+              ) : null}
+              <TaskEnvironmentScopeFields
+                taskForm={taskForm}
+                onFieldChange={onFieldChange}
+              />
+              {!isFutureTask ? (
+                <ScopedEnvironmentSelect
+                  label="Ambiente atual"
+                  taskForm={taskForm}
+                  environmentTags={environmentTags}
+                  onChange={(value) => onFieldChange("ambiente", value)}
+                />
+              ) : null}
+              <TaskApplicableEnvironmentsField
+                taskForm={taskForm}
+                environmentTags={environmentTags}
+                onFieldChange={onFieldChange}
+                className="sm:col-span-2"
+              />
+            </TaskFormSection>
+
+            {feedback ? (
+              <p role="alert" className="text-sm text-destructive">
+                {feedback}
               </p>
             ) : null}
           </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={onClose}
-            disabled={isSaving}
-            aria-label={`Fechar ${title.toLocaleLowerCase("pt-BR")}`}
-          >
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
 
-        <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
-          <TaskFormSection title="Identificação">
-            <TaskTextField
-              label="Nome"
-              value={taskForm.nome}
-              onChange={(value) => onFieldChange("nome", value)}
-              className="sm:col-span-2"
-              required
-              autoFocus
-            />
-            <TaskTextField
-              label="Azure"
-              value={taskForm.azure}
-              onChange={(value) => onFieldChange("azure", value)}
-              placeholder="#12345"
-            />
-            <TaskTextField
-              label="Link Azure"
-              value={taskForm.azure_url}
-              onChange={(value) => onFieldChange("azure_url", value)}
-              placeholder="https://dev.azure.com/..."
-            />
-            <TaskTextField
-              label="LiveOps"
-              value={taskForm.liveops_url}
-              onChange={(value) => onFieldChange("liveops_url", value)}
-              placeholder="https://..."
-              className="sm:col-span-2"
-            />
-          </TaskFormSection>
-
-          {!isFutureTask ? (
-            <TaskFormSection title="Desenvolvimento">
-              <Field label="GitHub" className="sm:col-span-2">
-                <TaskGithubFields
-                  references={taskForm.github_references}
-                  onChange={(references) =>
-                    onFieldChange("github_references", references)
-                  }
-                />
-              </Field>
-              <TaskAreasField
-                areas={taskForm.areas}
-                onChange={(areas) => onFieldChange("areas", areas)}
-              />
-              <SprintSelectField
-                label="Sprint"
-                value={taskForm.sprint_id}
-                sprints={sprints}
-                onChange={(value) => onFieldChange("sprint_id", value)}
-              />
-            </TaskFormSection>
-          ) : null}
-
-          <TaskFormSection title="Classificação e ambientes">
-            <TaskTypeSelectField
-              label="Tipo"
-              value={taskForm.task_type}
-              onChange={(value) => onFieldChange("task_type", value)}
-            />
-            {!isFutureTask ? (
-              <TagSelectField
-                label="Status"
-                value={taskForm.status}
-                options={statusTags}
-                onChange={(value) => onFieldChange("status", value)}
-              />
-            ) : null}
-            <TaskEnvironmentScopeFields
-              taskForm={taskForm}
-              onFieldChange={onFieldChange}
-            />
-            {!isFutureTask ? (
-              <ScopedEnvironmentSelect
-                label="Ambiente atual"
-                taskForm={taskForm}
-                environmentTags={environmentTags}
-                onChange={(value) => onFieldChange("ambiente", value)}
-              />
-            ) : null}
-            <TaskApplicableEnvironmentsField
-              taskForm={taskForm}
-              environmentTags={environmentTags}
-              onFieldChange={onFieldChange}
-              className="sm:col-span-2"
-            />
-          </TaskFormSection>
-
-          {feedback ? (
-            <p role="alert" className="text-sm text-destructive">
-              {feedback}
-            </p>
-          ) : null}
-        </div>
-
-        <div className="flex flex-col-reverse gap-3 border-t border-border px-6 py-4 sm:flex-row sm:justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onClose}
-            disabled={isSaving}
-          >
-            Cancelar
-          </Button>
-          <Button type="submit" disabled={isSaving || !taskForm.nome.trim()}>
-            <SubmitIcon className="h-4 w-4" />
-            {isSaving
-              ? "Salvando..."
-              : isEditing
-                ? "Salvar alterações"
-                : "Adicionar"}
-          </Button>
-        </div>
-      </form>
-    </div>
+          <div className="flex flex-col-reverse gap-3 border-t border-border px-6 py-4 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              disabled={isSaving}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={isSaving || !taskForm.nome.trim()}>
+              <SubmitIcon className="h-4 w-4" />
+              {isSaving
+                ? "Salvando..."
+                : isEditing
+                  ? "Salvar alterações"
+                  : "Adicionar"}
+            </Button>
+          </div>
+        </form>
+      </div>
+    </ModalPortal>
   );
 }
 
