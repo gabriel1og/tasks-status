@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 
 import { TaskInfoModal } from "@/components/environments/task-info-modal";
+import { useSidebarLayout } from "@/components/sidebar-layout";
 import { selectInputClassName } from "@/components/tasks/task-form";
 import { TaskEnvironmentModal } from "@/components/tasks/task-environment-modal";
 import { TaskGithubCell } from "@/components/tasks/task-github-cell";
@@ -179,7 +180,10 @@ export function TaskTable({
         onClear={clearFilters}
       />
 
-      <Table>
+      <Table
+        key={isCompact ? "compact" : "full"}
+        className="animate-table-layout"
+      >
         <TableHeader>
           <TableRow>
             <TableHead className="min-w-48">Nome</TableHead>
@@ -531,7 +535,9 @@ function getTaskTableColumnCount(
 }
 
 /**
- * Observa a largura do elemento e indica quando ela fica abaixo do limite.
+ * Indica quando a largura do elemento fica abaixo do limite.
+ * Ao abrir ou fechar a sidebar, prevê a largura final e troca o layout junto com o
+ * início da animação, ignorando as larguras intermediárias; ao fim, confirma a medida.
  * Exemplo: const isCompact = useIsNarrowerThan(ref, 1280, hasContent).
  */
 function useIsNarrowerThan(
@@ -539,21 +545,66 @@ function useIsNarrowerThan(
   maxWidth: number,
   isMounted: boolean,
 ) {
+  const { sidebarWidth, isSidebarTransitioning } = useSidebarLayout();
   const [isNarrow, setIsNarrow] = useState(false);
+  const layoutRef = useRef({ sidebarWidth, isSidebarTransitioning });
+  const measurementRef = useRef<{
+    width: number;
+    sidebarWidth: number | null;
+  } | null>(null);
 
-  // Layout effect: mede antes da pintura e evita mostrar a tabela larga por um quadro.
+  // Mantém o estado da sidebar acessível ao ResizeObserver sem recriá-lo.
+  useLayoutEffect(() => {
+    layoutRef.current = { sidebarWidth, isSidebarTransitioning };
+  }, [isSidebarTransitioning, sidebarWidth]);
+
+  const measure = useCallback(() => {
+    const element = ref.current;
+    if (!element || layoutRef.current.isSidebarTransitioning) {
+      return;
+    }
+
+    measurementRef.current = {
+      width: element.clientWidth,
+      sidebarWidth: layoutRef.current.sidebarWidth,
+    };
+    setIsNarrow(element.clientWidth < maxWidth);
+  }, [maxWidth, ref]);
+
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element || !isMounted) {
       return;
     }
 
-    const update = () => setIsNarrow(element.clientWidth < maxWidth);
-    update();
-    const observer = new ResizeObserver(update);
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [isMounted, maxWidth, ref]);
+  }, [isMounted, measure, ref]);
+
+  // A sidebar só desloca o conteúdo no desktop (md+), onde fica fixa ao lado.
+  useLayoutEffect(() => {
+    const measurement = measurementRef.current;
+    if (
+      !measurement ||
+      sidebarWidth === null ||
+      measurement.sidebarWidth === null ||
+      !window.matchMedia("(min-width: 768px)").matches
+    ) {
+      return;
+    }
+
+    const predictedWidth =
+      measurement.width - (sidebarWidth - measurement.sidebarWidth);
+    setIsNarrow(predictedWidth < maxWidth);
+  }, [maxWidth, sidebarWidth]);
+
+  useLayoutEffect(() => {
+    if (!isSidebarTransitioning) {
+      measure();
+    }
+  }, [isSidebarTransitioning, measure]);
 
   return isNarrow;
 }
