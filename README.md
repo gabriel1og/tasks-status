@@ -75,13 +75,21 @@ The `Frontend × Backend` view uses one environment at a time and compares only 
 
 Missing default tags are created idempotently when the route is loaded, including for existing accounts. Variations that have already been registered, such as `Homologation`, `HMG`, `Production`, or `Prod`, are recognized without duplicating the tag.
 
-The analysis considers a task incompatible if it has progressed to Approval without Development, reached Production without Approval, or if its current environment is not marked as available. Tasks with no available environments are identified separately as untracked. The organization percentage considers only tasks classified as compatible.
+Each task has a type (`task_type`: Development, Documentation, or Planning) and an environment scope (`environment_scope`). Choosing a type suggests a scope, which can still be changed:
+
+- **Full pipeline** (`pipeline`, default): the task follows Development → Staging → Production.
+- **Single environment** (`single`): only the target environment in `scope_environment_tag_id` and Local count. No progression is required.
+- **Not applicable** (`none`): documentation or planning tasks with no environment. They are stored with an empty `ambiente`, stay out of the analysis, and are hidden by default in `/environments` (use the **Not applicable** filter to see them).
+
+"Not applicable" is not the `Sem Ambiente` tag, which still means Local (code not yet published). Changing the scope keeps previous availability marks; they are ignored, and marks outside a single-environment scope can be cleared directly in the matrix.
+
+For full-pipeline tasks, the analysis considers a task incompatible if it has progressed to Approval without Development, reached Production without Approval, or if its current environment is not marked as available. For single-environment tasks, it is incompatible when the target is missing, an environment outside the scope is marked, or the current environment is outside the scope. Tasks with no available environments are identified separately as untracked. The organization percentage considers only compatible tasks among the trackable ones (it excludes "Not applicable").
 
 ## Queries
 
 The query tables store the criteria, favorites, and folders for each account; no tasks are copied to a query.
 
-In the library, use **Create New Query**, enter a name, and add conditions. Choose **All (AND)** to require all conditions or **Any (OR)** to accept at least one. Without conditions, the query returns all tasks in the account, including future tasks. You can filter by name, Azure, Azure/LiveOps links, sprint, IDs, status, environment, future task, and creation date.
+In the library, use **Create New Query**, enter a name, and add conditions. Choose **All (AND)** to require all conditions or **Any (OR)** to accept at least one. Without conditions, the query returns all tasks in the account, including future tasks. You can filter by name, Azure, Azure/LiveOps links, sprint, IDs, status, environment, task type, environment scope, target environment, future task, and creation date.
 
 The available operators depend on the field: text comparison, contains, does not contain, starts with, empty/not empty, dates, and Booleans. Text is case-insensitive and ignores accents; dates use the day in the browser’s local time zone. Each query accepts up to 50 conditions. The editor preview uses the draft; **Save** persists the changes. When you open the query or refresh the results, the app reads the account’s current tasks, scrolling through all Supabase pages.
 

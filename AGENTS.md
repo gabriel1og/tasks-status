@@ -26,6 +26,8 @@ As tarefas possuem as colunas principais:
 - `sprint`
 - `status`
 - `ambiente`
+- `task_type`
+- `environment_scope`
 
 ## Decisoes ja tomadas
 
@@ -43,6 +45,15 @@ As tarefas possuem as colunas principais:
 - Tarefas armazenam `status` e `ambiente` como texto. Ao renomear uma tag mantendo o mesmo tipo, atualize tambem as tarefas que usavam o nome antigo.
 - A rota `/environments` reutiliza `task_environment_statuses` como fonte de verdade e garante as tags padrao Sem Ambiente, Desenvolvimento, Homologacao e Producao para suas colunas fixas.
 - `task_statuses.areas` informa se Frontend e/ou Backend participam da tarefa. `task_environment_area_statuses` guarda o estado de cada area em cada ambiente; ausencia de area significa "nao se aplica", enquanto ausencia de status significa "nao informado".
+- `task_statuses.task_type` classifica a tarefa em `development` (padrao), `documentation` ou `planning`. Trocar o tipo no formulario aplica o escopo sugerido (`getSuggestedEnvironmentScope`): documentacao e planejamento sugerem `none`, desenvolvimento sugere `pipeline`; o usuario pode ajustar o escopo depois.
+- `task_statuses.environment_scope` define quais ambientes valem para a tarefa:
+  - `pipeline` (padrao): fluxo completo Desenvolvimento -> Homologacao -> Producao, com a analise de progressao original.
+  - `single`: um unico ambiente alvo em `scope_environment_tag_id` (Desenvolvimento, Homologacao ou Producao), alem do Local. Nao exige progressao; marcacoes fora do escopo tornam a tarefa incompativel.
+  - `none`: "Nao se aplica" (documentacao, planejamento). A tarefa grava `ambiente = ''`, fica fora da analise e do percentual de organizacao e e escondida por padrao em `/environments`.
+- "Nao se aplica" e diferente da tag "Sem Ambiente": a tag continua representando o Local (codigo ainda nao publicado). Nunca use a tag para indicar tarefa sem ambiente.
+- Existe somente um ambiente alvo por tarefa. `scope_environment_tag_id` so pode ser preenchido com `environment_scope = 'single'` (check no banco) e usa FK composta com `tag_options(id, user_id)` e `ON DELETE SET NULL (scope_environment_tag_id)`: remover a tag deixa a tarefa como ambiente unico sem alvo, sinalizada na UI. `/settings` pede confirmacao antes de remover uma tag usada como alvo.
+- Ao mudar o escopo, as marcacoes antigas em `task_environment_statuses` nao sao apagadas: elas sao ignoradas pelas regras de escopo e podem ser desmarcadas na matriz de `/environments`.
+- Regras de tipo e escopo ficam em `lib/task-types.ts` e `lib/task-environment-scope.ts`. Telas e filtros devem usar `isEnvironmentTagInTaskScope`/`isTrackedColumnInTaskScope` com o id da tag Local (`findLocalEnvironmentTagId`/`getLocalEnvironmentTagId`) em vez de repetir a regra.
 
 ## Estrutura importante
 
@@ -61,7 +72,9 @@ As tarefas possuem as colunas principais:
 - `components/ui/*`: componentes base no estilo shadcn-ui.
 - `components/environments/*`: matriz de ambientes, comparacao entre areas, resumo de consistencia e modal de informacoes da tarefa.
 - `lib/default-tags.ts`: tags iniciais criadas quando ainda nao ha tags no Supabase.
-- `lib/environment-tracking.ts`: ambientes operacionais padrao e regras da analise de compatibilidade.
+- `lib/environment-tracking.ts`: ambientes operacionais padrao e regras da analise de compatibilidade, considerando o escopo de cada tarefa.
+- `lib/task-types.ts`: rotulos do tipo da tarefa e escopo sugerido por tipo.
+- `lib/task-environment-scope.ts`: rotulos, normalizacao e regras do escopo de ambientes por tarefa.
 - `lib/supabase.ts`: cliente Supabase.
 - `lib/time-tracking/*`: categorias padrao, regras puras e repository do dominio de horas.
 - `components/queries/*`: biblioteca, editor de condicoes e resultados das queries.
@@ -81,7 +94,7 @@ Tabelas atuais:
 
 - `user_settings`: existe no schema, mas a UI atual nao usa card de perfil.
 - `tag_options`: tags de `status` e `ambiente`, com nome e cor.
-- `task_statuses`: tarefas acompanhadas pela equipe.
+- `task_statuses`: tarefas acompanhadas pela equipe, com tipo (`task_type`), escopo de ambientes (`environment_scope`) e ambiente alvo opcional (`scope_environment_tag_id`).
 - `task_environment_statuses`: disponibilidade de cada tarefa por tag de ambiente.
 - `task_environment_area_statuses`: estado opcional de Frontend ou Backend por tarefa e ambiente.
 - `saved_queries`: criterios das queries, pasta e favorito por usuario.
@@ -179,6 +192,7 @@ node_modules\.bin\next.cmd build
 - Matriz exclusiva e editavel de disponibilidade por ambiente em `/environments`.
 - Analise de compatibilidade, percentual de organizacao e filtro por diagnostico.
 - Comparacao opcional entre Frontend e Backend dentro de cada ambiente.
+- Tipo de tarefa (Desenvolvimento, Documentacao, Planejamento) e escopo de ambientes (Fluxo completo, Ambiente unico, Nao se aplica) em cadastro, edicao, filtros, rastreamento, queries e distribuicao das sprints.
 - Criacao, edicao e remocao de tags de Status e Ambiente.
 - Propagacao de renome de status/ambiente para tarefas existentes.
 - Policies de update no Supabase para tags e tarefas.
