@@ -11,6 +11,16 @@ export type TaskEnvironmentAreaStatus =
   | "available"
   | "blocked";
 
+/** Natureza da tarefa; documentacao e planejamento sugerem escopo "none". */
+export type TaskType = "development" | "documentation" | "planning";
+
+/**
+ * pipeline: Desenvolvimento -> Homologacao -> Producao.
+ * single: somente o ambiente alvo (scope_environment_tag_id).
+ * none: nao se aplica; a tarefa fica fora do rastreamento de ambientes.
+ */
+export type TaskEnvironmentScope = "pipeline" | "single" | "none";
+
 export type TaskStatusRow = {
   id: string;
   user_id: string;
@@ -25,10 +35,23 @@ export type TaskStatusRow = {
   is_future: boolean;
   status: string;
   ambiente: string;
+  task_type: TaskType;
+  environment_scope: TaskEnvironmentScope;
+  scope_environment_tag_id: string | null;
   created_at: string;
 };
 
-export type TaskStatusInsert = Omit<TaskStatusRow, "id" | "created_at">;
+type TaskStatusDefaultedField =
+  | "task_type"
+  | "environment_scope"
+  | "scope_environment_tag_id";
+
+/** Os campos de tipo e escopo possuem default no banco e podem ser omitidos. */
+export type TaskStatusInsert = Omit<
+  TaskStatusRow,
+  "id" | "created_at" | TaskStatusDefaultedField
+> &
+  Partial<Pick<TaskStatusRow, TaskStatusDefaultedField>>;
 
 export type TaskEnvironmentStatusRow = {
   id: string;

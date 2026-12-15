@@ -2,7 +2,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(36);
+select plan(42);
 
 -- Tabelas que compoem os dominios atuais da aplicacao.
 select has_table('public', 'user_settings', 'A tabela public.user_settings deve existir');
@@ -65,6 +65,19 @@ select fk_ok(
   'public', 'tag_options', array['id', 'user_id'],
   'O ambiente da tarefa deve referenciar uma tag do mesmo usuario'
 );
+select fk_ok(
+  'public', 'task_statuses', array['scope_environment_tag_id', 'user_id'],
+  'public', 'tag_options', array['id', 'user_id'],
+  'O ambiente alvo da tarefa deve referenciar uma tag do mesmo usuario'
+);
+
+-- Tipo da tarefa e escopo de ambientes usados pelo rastreamento.
+select has_column('public', 'task_statuses', 'task_type', 'task_statuses.task_type deve existir');
+select has_column('public', 'task_statuses', 'environment_scope', 'task_statuses.environment_scope deve existir');
+select has_column('public', 'task_statuses', 'scope_environment_tag_id', 'task_statuses.scope_environment_tag_id deve existir');
+select col_has_check('public', 'task_statuses', 'task_type', 'task_statuses.task_type deve aceitar somente tipos conhecidos');
+select col_has_check('public', 'task_statuses', 'environment_scope', 'task_statuses.environment_scope deve aceitar somente escopos conhecidos');
+
 select fk_ok(
   'public', 'saved_queries', array['folder_id', 'user_id'],
   'public', 'query_folders', array['id', 'user_id'],

@@ -43,7 +43,13 @@ CREATE TABLE IF NOT EXISTS "public"."task_statuses" (
     "is_future" boolean DEFAULT false NOT NULL,
     "github_references" "jsonb" DEFAULT '[]'::"jsonb" NOT NULL,
     "areas" "text"[] DEFAULT '{}'::"text"[] NOT NULL,
-    CONSTRAINT "task_statuses_areas_check" CHECK (("areas" <@ ARRAY['frontend'::"text", 'backend'::"text"]))
+    "task_type" "text" DEFAULT 'development'::"text" NOT NULL,
+    "environment_scope" "text" DEFAULT 'pipeline'::"text" NOT NULL,
+    "scope_environment_tag_id" "uuid",
+    CONSTRAINT "task_statuses_areas_check" CHECK (("areas" <@ ARRAY['frontend'::"text", 'backend'::"text"])),
+    CONSTRAINT "task_statuses_task_type_check" CHECK (("task_type" = ANY (ARRAY['development'::"text", 'documentation'::"text", 'planning'::"text"]))),
+    CONSTRAINT "task_statuses_environment_scope_check" CHECK (("environment_scope" = ANY (ARRAY['pipeline'::"text", 'single'::"text", 'none'::"text"]))),
+    CONSTRAINT "task_statuses_scope_environment_target_check" CHECK ((("environment_scope" = 'single'::"text") OR ("scope_environment_tag_id" IS NULL)))
 );
 
 ALTER TABLE "public"."task_statuses" OWNER TO "postgres";
@@ -77,6 +83,12 @@ ALTER TABLE ONLY "public"."tag_options"
 
 ALTER TABLE ONLY "public"."task_statuses"
     ADD CONSTRAINT "task_statuses_sprint_id_fkey" FOREIGN KEY ("sprint_id") REFERENCES "public"."sprints"("id") ON DELETE SET NULL;
+
+-- Ao remover a tag alvo, somente o alvo e limpo; a tarefa fica com escopo unico incompleto.
+ALTER TABLE ONLY "public"."task_statuses"
+    ADD CONSTRAINT "task_statuses_scope_environment_owner_fkey" FOREIGN KEY ("scope_environment_tag_id", "user_id") REFERENCES "public"."tag_options"("id", "user_id") ON DELETE SET NULL ("scope_environment_tag_id");
+
+CREATE INDEX IF NOT EXISTS "task_statuses_scope_environment_owner_idx" ON "public"."task_statuses" USING "btree" ("scope_environment_tag_id", "user_id") WHERE ("scope_environment_tag_id" IS NOT NULL);
 
 ALTER TABLE ONLY "public"."task_statuses"
     ADD CONSTRAINT "task_statuses_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "auth"."users"("id") ON DELETE CASCADE NOT VALID;
