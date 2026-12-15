@@ -1,3 +1,7 @@
+import {
+  isEnvironmentTagInTaskScope,
+  sanitizeEnvironmentScope,
+} from "@/lib/task-environment-scope";
 import { getEnvironmentAvailability } from "@/lib/task-environments";
 import type { TaskEnvironmentAvailability } from "@/lib/task-environments";
 import type { TagOptionRow, TaskStatusRow } from "@/types/database";
@@ -23,7 +27,8 @@ export type TrackedEnvironmentColumn = TrackedEnvironmentDefinition & {
 export type EnvironmentConsistencyStatus =
   | "compatible"
   | "incompatible"
-  | "untracked";
+  | "untracked"
+  | "not_applicable";
 
 export type EnvironmentConsistencyReport = {
   taskId: string;
@@ -37,6 +42,8 @@ export type EnvironmentConsistencySummary = Record<
   number
 > & {
   total: number;
+  /** Tarefas que participam do rastreamento: total menos "não se aplica". */
+  applicable: number;
   organizationPercentage: number;
 };
 
@@ -100,6 +107,73 @@ export function getMissingTrackedEnvironmentDefinitions(
 }
 
 /**
+ * Localiza a tag usada como Local / Sem ambiente.
+ * Exemplo: getLocalEnvironmentTagId(columns) retorna o id da tag "Sem Ambiente".
+ */
+export function getLocalEnvironmentTagId(
+  columns: TrackedEnvironmentColumn[],
+): string | null {
+  return columns.find((column) => column.key === "local")?.tag?.id ?? null;
+}
+
+/**
+ * Localiza a tag Local diretamente na lista de tags de ambiente.
+ * Exemplo: findLocalEnvironmentTagId(environmentTags) retorna o id de "Sem Ambiente".
+ */
+export function findLocalEnvironmentTagId(
+  environmentTags: TagOptionRow[],
+): string | null {
+  return getLocalEnvironmentTagId(
+    resolveTrackedEnvironmentColumns(environmentTags),
+  );
+}
+
+/**
+ * Tags que podem ser escolhidas como alvo do ambiente único.
+ * Exemplo: getSingleScopeTargetTags(environmentTags).map((tag) => tag.nome).
+ */
+export function getSingleScopeTargetTags(
+  environmentTags: TagOptionRow[],
+): TagOptionRow[] {
+  return getSingleScopeTargetColumns(
+    resolveTrackedEnvironmentColumns(environmentTags),
+  ).map((column) => column.tag);
+}
+
+/**
+ * Colunas que podem ser alvo do escopo de ambiente único.
+ * Exemplo: getSingleScopeTargetColumns(columns).map(({ tag }) => tag.nome).
+ */
+export function getSingleScopeTargetColumns(
+  columns: TrackedEnvironmentColumn[],
+): Array<TrackedEnvironmentColumn & { tag: TagOptionRow }> {
+  return columns.filter(
+    (column): column is TrackedEnvironmentColumn & { tag: TagOptionRow } =>
+      column.key !== "local" && Boolean(column.tag),
+  );
+}
+
+/**
+ * Indica se uma coluna operacional pertence ao escopo da tarefa.
+ * Exemplo: isTrackedColumnInTaskScope(task, column, columns).
+ */
+export function isTrackedColumnInTaskScope(
+  task: Pick<TaskStatusRow, "environment_scope" | "scope_environment_tag_id">,
+  column: TrackedEnvironmentColumn,
+  columns: TrackedEnvironmentColumn[],
+): boolean {
+  if (!column.tag) {
+    return sanitizeEnvironmentScope(task.environment_scope) === "pipeline";
+  }
+
+  return isEnvironmentTagInTaskScope(
+    task,
+    column.tag.id,
+    getLocalEnvironmentTagId(columns),
+  );
+}
+
+/**
  * Analisa a coerência da progressão e do ambiente atual de uma tarefa.
  * Exemplo: analyzeTaskEnvironmentConsistency(task, columns, availability).
  */
@@ -108,26 +182,34 @@ export function analyzeTaskEnvironmentConsistency(
   columns: TrackedEnvironmentColumn[],
   availability: TaskEnvironmentAvailability,
 ): EnvironmentConsistencyReport {
+  const scope = sanitizeEnvironmentScope(task.environment_scope);
+
+  if (scope === "none") {
+    return {
+      taskId: task.id,
+      status: "not_applicable",
+      reasons: ["Tarefa sem ambiente aplicável."],
+      availableEnvironmentCount: 0,
+    };
+  }
+
   const availableByKey = buildAvailableEnvironmentLookup(
     task.id,
     columns,
     availability,
   );
-  const reasons = getProgressionIssues(availableByKey);
-  const currentEnvironmentIssue = getCurrentEnvironmentIssue(
-    task,
-    columns,
-    availableByKey,
+  const inScopeColumns = columns.filter((column) =>
+    isTrackedColumnInTaskScope(task, column, columns),
   );
-
-  if (currentEnvironmentIssue) {
-    reasons.push(currentEnvironmentIssue);
-  }
-
-  const availableEnvironmentCount = Object.values(availableByKey).filter(
-    Boolean,
+  const scopeIssues =
+    scope === "single"
+      ? getSingleScopeIssues(task, columns, inScopeColumns, availableByKey)
+      : [];
+  const availableEnvironmentCount = inScopeColumns.filter(
+    (column) => availableByKey[column.key],
   ).length;
-  if (!availableEnvironmentCount) {
+
+  if (!availableEnvironmentCount && !scopeIssues.length) {
     return {
       taskId: task.id,
       status: "untracked",
@@ -136,12 +218,31 @@ export function analyzeTaskEnvironmentConsistency(
     };
   }
 
+  const reasons = [
+    ...scopeIssues,
+    ...(scope === "pipeline" ? getProgressionIssues(availableByKey) : []),
+  ];
+  const currentEnvironmentIssue = getCurrentEnvironmentIssue(
+    task,
+    columns,
+    inScopeColumns,
+    availableByKey,
+  );
+
+  if (currentEnvironmentIssue) {
+    reasons.push(currentEnvironmentIssue);
+  }
+
   return {
     taskId: task.id,
     status: reasons.length ? "incompatible" : "compatible",
     reasons: reasons.length
       ? reasons
-      : ["Progressão entre ambientes sem lacunas."],
+      : [
+          scope === "single"
+            ? "Ambiente único disponível conforme o escopo."
+            : "Progressão entre ambientes sem lacunas.",
+        ],
     availableEnvironmentCount,
   };
 }
@@ -160,17 +261,21 @@ export function summarizeEnvironmentConsistency(
     }),
     {
       total: reports.length,
+      applicable: 0,
       compatible: 0,
       incompatible: 0,
       untracked: 0,
+      not_applicable: 0,
       organizationPercentage: 0,
     },
   );
+  const applicable = summary.total - summary.not_applicable;
 
   return {
     ...summary,
-    organizationPercentage: summary.total
-      ? Math.round((summary.compatible / summary.total) * 100)
+    applicable,
+    organizationPercentage: applicable
+      ? Math.round((summary.compatible / applicable) * 100)
       : 0,
   };
 }
@@ -211,9 +316,41 @@ function getProgressionIssues(
   return reasons;
 }
 
+function getSingleScopeIssues(
+  task: TaskStatusRow,
+  columns: TrackedEnvironmentColumn[],
+  inScopeColumns: TrackedEnvironmentColumn[],
+  availableByKey: Record<TrackedEnvironmentKey, boolean>,
+): string[] {
+  const reasons: string[] = [];
+  const targetColumn = getSingleScopeTargetColumns(columns).find(
+    (column) => column.tag.id === task.scope_environment_tag_id,
+  );
+
+  if (!task.scope_environment_tag_id) {
+    reasons.push("Ambiente único sem ambiente alvo definido.");
+  } else if (!targetColumn) {
+    reasons.push(
+      "O ambiente alvo deve ser Desenvolvimento, Homologação ou Produção.",
+    );
+  }
+
+  columns
+    .filter(
+      (column) =>
+        availableByKey[column.key] && !inScopeColumns.includes(column),
+    )
+    .forEach((column) => {
+      reasons.push(`${column.label} está marcado fora do escopo da tarefa.`);
+    });
+
+  return reasons;
+}
+
 function getCurrentEnvironmentIssue(
   task: TaskStatusRow,
   columns: TrackedEnvironmentColumn[],
+  inScopeColumns: TrackedEnvironmentColumn[],
   availableByKey: Record<TrackedEnvironmentKey, boolean>,
 ): string | null {
   if (!task.ambiente.trim()) {
@@ -227,6 +364,9 @@ function getCurrentEnvironmentIssue(
 
   if (!currentColumn) {
     return `O ambiente atual "${task.ambiente}" não faz parte do rastreamento padrão.`;
+  }
+  if (!inScopeColumns.includes(currentColumn)) {
+    return `O ambiente atual "${task.ambiente}" está fora do escopo da tarefa.`;
   }
   if (!availableByKey[currentColumn.key]) {
     return `O ambiente atual "${task.ambiente}" não está marcado como disponível.`;

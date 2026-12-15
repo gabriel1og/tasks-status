@@ -1,3 +1,5 @@
+import { getTaskEnvironmentDisplayName } from "@/lib/task-environment-scope";
+import { TASK_TYPE_LABELS, sanitizeTaskType } from "@/lib/task-types";
 import type {
   SprintAdditionalInfoUpdate,
   SprintLink,
@@ -90,14 +92,16 @@ export function getLocalDateKey(date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
+export type SprintTaskDistributionField = "status" | "ambiente" | "task_type";
+
 /** Counts tasks by a displayed field, e.g. summarizeTasksByField(tasks, "status"). */
 export function summarizeTasksByField(
   tasks: TaskStatusRow[],
-  field: "status" | "ambiente",
+  field: SprintTaskDistributionField,
 ): SprintTaskDistribution[] {
   const counts = new Map<string, number>();
   tasks.forEach((task) => {
-    const name = task[field].trim() || "Não informado";
+    const name = getDistributionName(task, field).trim() || "Não informado";
     counts.set(name, (counts.get(name) ?? 0) + 1);
   });
   return [...counts.entries()]
@@ -107,6 +111,19 @@ export function summarizeTasksByField(
         right.count - left.count ||
         left.name.localeCompare(right.name, "pt-BR"),
     );
+}
+
+function getDistributionName(
+  task: TaskStatusRow,
+  field: SprintTaskDistributionField,
+): string {
+  if (field === "task_type") {
+    return TASK_TYPE_LABELS[sanitizeTaskType(task.task_type)];
+  }
+
+  return field === "ambiente"
+    ? getTaskEnvironmentDisplayName(task)
+    : task.status;
 }
 
 function isSprintLinkRecord(value: unknown): value is Record<string, unknown> {

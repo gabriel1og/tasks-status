@@ -1,3 +1,4 @@
+import { isEnvironmentTagInTaskScope } from "@/lib/task-environment-scope";
 import type {
   TaskArea,
   TaskEnvironmentAreaStatus,
@@ -48,6 +49,7 @@ export function findTaskAreaStatus(
 
 export type TaskAreaComparison = {
   status:
+    | "out_of_scope"
     | "unclassified"
     | "not_applicable"
     | "incomplete"
@@ -60,7 +62,7 @@ export type TaskAreaComparison = {
 
 export type ComparableTaskAreaStatus = Exclude<
   TaskAreaComparison["status"],
-  "unclassified" | "not_applicable"
+  "out_of_scope" | "unclassified" | "not_applicable"
 >;
 
 export type TaskAreaComparisonSummary = Record<
@@ -101,12 +103,23 @@ export function compareTaskAreas(
     : { status: "backend_ahead", label: "Backend adiantado" };
 }
 
-/** Compara as áreas persistidas de uma tarefa em um ambiente. Exemplo: getTaskAreaComparison(task, rows, tagId). */
+/**
+ * Compara as áreas persistidas de uma tarefa em um ambiente.
+ * Ambientes fora do escopo da tarefa não são comparados.
+ * Exemplo: getTaskAreaComparison(task, rows, tagId, localTagId).
+ */
 export function getTaskAreaComparison(
   task: TaskStatusRow,
   rows: TaskEnvironmentAreaStatusRow[],
   environmentTagId: string,
+  localEnvironmentTagId: string | null = null,
 ): TaskAreaComparison {
+  if (
+    !isEnvironmentTagInTaskScope(task, environmentTagId, localEnvironmentTagId)
+  ) {
+    return { status: "out_of_scope", label: "Fora do escopo" };
+  }
+
   const getStatus = (area: TaskArea) =>
     findTaskAreaStatus(rows, task.id, environmentTagId, area)?.status;
 
@@ -117,11 +130,12 @@ export function getTaskAreaComparison(
   );
 }
 
-/** Resume os diagnósticos comparáveis de um ambiente. Exemplo: summarizeTaskAreaComparisons(tasks, rows, tagId). */
+/** Resume os diagnósticos comparáveis de um ambiente. Exemplo: summarizeTaskAreaComparisons(tasks, rows, tagId, localTagId). */
 export function summarizeTaskAreaComparisons(
   tasks: TaskStatusRow[],
   rows: TaskEnvironmentAreaStatusRow[],
   environmentTagId: string,
+  localEnvironmentTagId: string | null = null,
 ): TaskAreaComparisonSummary {
   const summary: TaskAreaComparisonSummary = {
     aligned: 0,
@@ -132,8 +146,19 @@ export function summarizeTaskAreaComparisons(
   };
 
   tasks.forEach((task) => {
-    const { status } = getTaskAreaComparison(task, rows, environmentTagId);
-    if (status === "unclassified" || status === "not_applicable") return;
+    const { status } = getTaskAreaComparison(
+      task,
+      rows,
+      environmentTagId,
+      localEnvironmentTagId,
+    );
+    if (
+      status === "out_of_scope" ||
+      status === "unclassified" ||
+      status === "not_applicable"
+    ) {
+      return;
+    }
     summary[status] += 1;
   });
   return summary;

@@ -1,29 +1,11 @@
 const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
-const Module = require("node:module");
-const path = require("node:path");
 const test = require("node:test");
-const ts = require("typescript");
 
-const taskEnvironmentsPath = path.resolve(
-  __dirname,
-  "../lib/task-environments.ts",
-);
-const taskEnvironmentsCode = ts.transpileModule(
-  readFileSync(taskEnvironmentsPath, "utf8"),
-  {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-    },
-  },
-).outputText;
+const { loadTypeScript } = require("./helpers/load-typescript.cjs");
 
+// O módulo importa as regras de escopo, por isso usa o carregador com alias "@/".
 function loadTaskEnvironments() {
-  const environmentsModule = new Module(taskEnvironmentsPath, module);
-  environmentsModule.filename = taskEnvironmentsPath;
-  environmentsModule._compile(taskEnvironmentsCode, taskEnvironmentsPath);
-  return environmentsModule.exports;
+  return loadTypeScript("lib/task-environments.ts");
 }
 
 test("builds availability lookup by task and environment", () => {
@@ -55,4 +37,23 @@ test("filters tasks by available environment", () => {
   assert.equal(taskMatchesAvailableEnvironment(task, availability, "dev"), true);
   assert.equal(taskMatchesAvailableEnvironment(task, availability, "hom"), false);
   assert.equal(taskMatchesAvailableEnvironment(task, availability, "prod"), false);
+});
+
+test("ignores availability outside the task environment scope", () => {
+  const { taskMatchesAvailableEnvironment } = loadTaskEnvironments();
+  const availability = {
+    "task-1": { local: true, dev: true, prod: true },
+  };
+  const single = {
+    id: "task-1",
+    environment_scope: "single",
+    scope_environment_tag_id: "prod",
+  };
+  const none = { id: "task-1", environment_scope: "none" };
+
+  assert.equal(taskMatchesAvailableEnvironment(single, availability, "prod", "local"), true);
+  assert.equal(taskMatchesAvailableEnvironment(single, availability, "local", "local"), true);
+  assert.equal(taskMatchesAvailableEnvironment(single, availability, "dev", "local"), false);
+  assert.equal(taskMatchesAvailableEnvironment(none, availability, "dev", "local"), false);
+  assert.equal(taskMatchesAvailableEnvironment(none, availability, "", "local"), true);
 });

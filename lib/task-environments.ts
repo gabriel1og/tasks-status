@@ -1,3 +1,4 @@
+import { isEnvironmentTagInTaskScope } from "@/lib/task-environment-scope";
 import type {
   TagOptionRow,
   TaskEnvironmentStatusRow,
@@ -35,14 +36,22 @@ export function getEnvironmentFilterOptions(environmentTags: TagOptionRow[]) {
   }));
 }
 
+/**
+ * Filtra pela disponibilidade, ignorando marcações fora do escopo da tarefa.
+ * Exemplo: taskMatchesAvailableEnvironment(task, availability, tagId, localTagId).
+ */
 export function taskMatchesAvailableEnvironment(
   task: TaskStatusRow,
   availability: TaskEnvironmentAvailability,
   environmentTagId: string,
+  localEnvironmentTagId: string | null = null,
 ) {
   if (!environmentTagId) {
     return true;
   }
 
-  return getEnvironmentAvailability(availability, task.id, environmentTagId);
+  return (
+    isEnvironmentTagInTaskScope(task, environmentTagId, localEnvironmentTagId) &&
+    getEnvironmentAvailability(availability, task.id, environmentTagId)
+  );
 }

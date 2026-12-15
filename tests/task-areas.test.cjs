@@ -110,3 +110,48 @@ test("summarizes only tasks that compare both areas", () => {
     },
   );
 });
+
+test("does not compare areas outside the task environment scope", () => {
+  const { getTaskAreaComparison, summarizeTaskAreaComparisons } =
+    loadTypeScript("lib/task-areas.ts");
+  const singleTask = {
+    id: "task-1",
+    areas: ["frontend", "backend"],
+    environment_scope: "single",
+    scope_environment_tag_id: "prod",
+  };
+  const documentationTask = {
+    id: "task-2",
+    areas: ["frontend", "backend"],
+    environment_scope: "none",
+    scope_environment_tag_id: null,
+  };
+
+  assert.deepEqual(getTaskAreaComparison(singleTask, [], "hom", "local"), {
+    status: "out_of_scope",
+    label: "Fora do escopo",
+  });
+  assert.equal(
+    getTaskAreaComparison(singleTask, [], "local", "local").status,
+    "incomplete",
+  );
+  assert.equal(
+    getTaskAreaComparison(documentationTask, [], "dev", "local").status,
+    "out_of_scope",
+  );
+  assert.deepEqual(
+    summarizeTaskAreaComparisons(
+      [singleTask, documentationTask],
+      [],
+      "hom",
+      "local",
+    ),
+    {
+      aligned: 0,
+      frontend_ahead: 0,
+      backend_ahead: 0,
+      blocked: 0,
+      incomplete: 0,
+    },
+  );
+});
