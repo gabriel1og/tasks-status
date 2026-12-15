@@ -1,9 +1,5 @@
 import { GitBranch, GitPullRequest, Plus, Trash2 } from "lucide-react";
 
-import type {
-  TaskFormChangeHandler,
-  TaskFormState,
-} from "@/components/tasks/task-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getExternalHref } from "@/lib/external-url";
@@ -123,24 +119,6 @@ export function TaskGithubFields({
         : [createEmptyTaskGithubReference()],
     );
   }
-}
-
-/** Connects collection editing to the shared task form. */
-export function EditableTaskGithubCell({
-  taskForm,
-  onEditField,
-}: {
-  taskForm: TaskFormState;
-  onEditField: TaskFormChangeHandler;
-}) {
-  return (
-    <div className="min-w-96">
-      <TaskGithubFields
-        references={taskForm.github_references}
-        onChange={(references) => onEditField("github_references", references)}
-      />
-    </div>
-  );
 }
 
 function GithubReference({ children }: { children: React.ReactNode }) {

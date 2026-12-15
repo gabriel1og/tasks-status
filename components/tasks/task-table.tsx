@@ -5,25 +5,14 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
-  Check,
   Eye,
   Pencil,
   Trash2,
-  X,
 } from "lucide-react";
 
-import {
-  ScopedEnvironmentSelect,
-  selectInputClassName,
-  SprintSelectField,
-  TaskAreasField,
-  TaskEnvironmentScopeFields,
-  TaskTypeSelectField,
-  type TaskFormChangeHandler,
-  type TaskFormState,
-} from "@/components/tasks/task-form";
+import { selectInputClassName } from "@/components/tasks/task-form";
 import { TaskEnvironmentModal } from "@/components/tasks/task-environment-modal";
-import { EditableTaskGithubCell, TaskGithubCell } from "@/components/tasks/task-github-cell";
+import { TaskGithubCell } from "@/components/tasks/task-github-cell";
 import {
   TaskIconLink,
   TaskTextLink,
@@ -34,7 +23,6 @@ import {
   type TaskFilterState,
 } from "@/components/tasks/task-filters";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
 import {
   buildTaskEnvironmentAvailability,
@@ -81,20 +69,15 @@ type TaskTableProps = {
   showEnvironmentMonitor?: boolean;
   showAreaInfo?: boolean;
   emptyMessage?: string;
-  editingTaskId?: string | null;
-  editTaskForm?: TaskFormState;
-  isSaving?: boolean;
   onAssignSprint?: (taskId: string, sprintId: string) => void;
-  onCancelEdit?: () => void;
   onDelete?: (taskId: string) => void;
+  /** Abre a edição da tarefa; a edição acontece em modal, fora da tabela. */
   onEdit?: (task: TaskStatusRow) => void;
-  onEditField?: TaskFormChangeHandler;
   onToggleEnvironment?: (
     task: TaskStatusRow,
     environmentTag: TagOptionRow,
     available: boolean,
   ) => void;
-  onSaveEdit?: () => void;
 };
 
 const taskFieldLabels: Record<FilterableTaskField, string> = {
@@ -123,16 +106,10 @@ export function TaskTable({
   showEnvironmentMonitor = true,
   showAreaInfo = true,
   emptyMessage = "Nenhuma tarefa cadastrada.",
-  editingTaskId = null,
-  editTaskForm,
-  isSaving = false,
   onAssignSprint,
-  onCancelEdit,
   onDelete,
   onEdit,
-  onEditField,
   onToggleEnvironment,
-  onSaveEdit,
 }: TaskTableProps) {
   const [filters, setFilters] = useState<TaskFilterState>(emptyTaskFilters);
   const [sort, setSort] = useState<SortState>(null);
@@ -203,43 +180,23 @@ export function TaskTable({
         </TableHeader>
         <TableBody>
           {visibleTasks.length ? (
-            visibleTasks.map((task) =>
-              task.id === editingTaskId && editTaskForm ? (
-                <EditableTaskRow
-                  key={task.id}
-                  task={task}
-                  taskForm={editTaskForm}
-                  environmentTags={environmentTags}
-                  isSaving={isSaving}
-                  showGithubInfo={showGithubInfo}
-                  showEnvironmentMonitor={showEnvironmentMonitor}
-                  showAreaInfo={showAreaInfo}
-                  sprintCellMode={sprintCellMode}
-                  sprints={sprints}
-                  statusTags={statusTags}
-                  onCancelEdit={onCancelEdit}
-                  onEditField={onEditField}
-                  onShowEnvironments={setSelectedEnvironmentTask}
-                  onSaveEdit={onSaveEdit}
-                />
-              ) : (
-                <ReadonlyTaskRow
-                  key={task.id}
-                  task={task}
-                  tags={tags}
-                  environmentTags={environmentTags}
-                  sprints={sprints}
-                  showGithubInfo={showGithubInfo}
-                  showEnvironmentMonitor={showEnvironmentMonitor}
-                  showAreaInfo={showAreaInfo}
-                  sprintCellMode={sprintCellMode}
-                  onAssignSprint={onAssignSprint}
-                  onDelete={onDelete}
-                  onEdit={onEdit}
-                  onShowEnvironments={setSelectedEnvironmentTask}
-                />
-              ),
-            )
+            visibleTasks.map((task) => (
+              <ReadonlyTaskRow
+                key={task.id}
+                task={task}
+                tags={tags}
+                environmentTags={environmentTags}
+                sprints={sprints}
+                showGithubInfo={showGithubInfo}
+                showEnvironmentMonitor={showEnvironmentMonitor}
+                showAreaInfo={showAreaInfo}
+                sprintCellMode={sprintCellMode}
+                onAssignSprint={onAssignSprint}
+                onDelete={onDelete}
+                onEdit={onEdit}
+                onShowEnvironments={setSelectedEnvironmentTask}
+              />
+            ))
           ) : (
             <TableRow>
               <TableCell
@@ -281,118 +238,6 @@ export function TaskTable({
   function toggleSort(field: SortField) {
     setSort((currentSort) => getNextSort(currentSort, field));
   }
-}
-
-function EditableTaskRow({
-  task,
-  taskForm,
-  environmentTags,
-  isSaving,
-  showGithubInfo,
-  showEnvironmentMonitor,
-  showAreaInfo,
-  sprintCellMode,
-  sprints,
-  statusTags,
-  onCancelEdit,
-  onEditField,
-  onShowEnvironments,
-  onSaveEdit,
-}: {
-  task: TaskStatusRow;
-  taskForm: TaskFormState;
-  environmentTags: TagOptionRow[];
-  isSaving: boolean;
-  showGithubInfo: boolean;
-  showEnvironmentMonitor: boolean;
-  showAreaInfo: boolean;
-  sprintCellMode: SprintCellMode;
-  sprints: SprintRow[];
-  statusTags: TagOptionRow[];
-  onCancelEdit?: () => void;
-  onEditField?: TaskFormChangeHandler;
-  onShowEnvironments: (task: TaskStatusRow) => void;
-  onSaveEdit?: () => void;
-}) {
-  if (!onCancelEdit || !onEditField || !onSaveEdit) {
-    return null;
-  }
-
-  return (
-    <TableRow>
-      <TableCell>
-        <div className="space-y-2">
-          <Input value={taskForm.nome} onChange={(event) => onEditField("nome", event.target.value)} required />
-          <TaskTypeSelectField label="" value={taskForm.task_type} onChange={(value) => onEditField("task_type", value)} />
-        </div>
-      </TableCell>
-      <TableCell>
-        <div className="space-y-2">
-          <Input value={taskForm.azure} onChange={(event) => onEditField("azure", event.target.value)} placeholder="#12345" />
-          <Input value={taskForm.azure_url} onChange={(event) => onEditField("azure_url", event.target.value)} placeholder="Link Azure" />
-        </div>
-      </TableCell>
-      <TableCell>
-        <Input value={taskForm.liveops_url} onChange={(event) => onEditField("liveops_url", event.target.value)} placeholder="Link LiveOps" />
-      </TableCell>
-      {showGithubInfo ? (
-        <TableCell>
-          <EditableTaskGithubCell
-            taskForm={taskForm}
-            onEditField={onEditField}
-          />
-        </TableCell>
-      ) : null}
-      {showAreaInfo ? (
-        <TableCell>
-          <TaskAreasField
-            areas={taskForm.areas}
-            onChange={(areas) => onEditField("areas", areas)}
-            compact
-          />
-        </TableCell>
-      ) : null}
-      <TableCell>
-        {sprintCellMode === "editable" ? (
-          <SprintSelectField label="" value={taskForm.sprint_id} sprints={sprints} onChange={(value) => onEditField("sprint_id", value)} />
-        ) : (
-          <span className="text-sm text-muted-foreground">Sem sprint</span>
-        )}
-      </TableCell>
-      <TableCell>
-        <TagSelectInput value={taskForm.status} options={statusTags} onChange={(value) => onEditField("status", value)} />
-      </TableCell>
-      <TableCell>
-        <div className="min-w-40 space-y-2">
-          <TaskEnvironmentScopeFields
-            taskForm={taskForm}
-            environmentTags={environmentTags}
-            onFieldChange={onEditField}
-            compact
-          />
-          <ScopedEnvironmentSelect
-            label=""
-            taskForm={taskForm}
-            environmentTags={environmentTags}
-            onChange={(value) => onEditField("ambiente", value)}
-          />
-        </div>
-      </TableCell>
-      <TableCell>
-        <div className="flex items-center gap-1">
-          {showEnvironmentMonitor ? (
-            <EnvironmentStatusAction task={task} onClick={onShowEnvironments} />
-          ) : null}
-          <Button variant="ghost" size="icon" onClick={onSaveEdit} disabled={isSaving || !taskForm.nome} aria-label={`Salvar ${task.nome}`}>
-            <Check className="h-4 w-4" />
-          </Button>
-          <Button variant="ghost" size="icon" onClick={onCancelEdit} aria-label={`Cancelar edicao de ${task.nome}`}>
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
-      </TableCell>
-    </TableRow>
-  );
 }
 
 function ReadonlyTaskRow({
@@ -567,15 +412,6 @@ function TaskEnvironmentCell({
         </span>
       ) : null}
     </div>
-  );
-}
-
-function TagSelectInput({ value, options, onChange }: { value: string; options: TagOptionRow[]; onChange: (value: string) => void }) {
-  return (
-    <select className={selectInputClassName} value={value} onChange={(event) => onChange(event.target.value)}>
-      <option value="">Selecione</option>
-      {options.map((option) => <option key={option.id} value={option.nome}>{option.nome}</option>)}
-    </select>
   );
 }
 

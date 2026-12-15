@@ -5,7 +5,7 @@ import { Plus } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 
 import {
-  CreateTaskModal,
+  TaskFormModal,
   emptyTaskForm,
   getTaskFormState,
   getTaskFormValidationError,
@@ -59,6 +59,9 @@ export function TaskWorkspace({
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const isFutureWorkspace = mode === "future";
+  const editingTask = editingTaskId
+    ? tasks.find((task) => task.id === editingTaskId)
+    : undefined;
 
   const statusTags = useMemo(
     () => tags.filter((tag) => tag.tipo === "status"),
@@ -261,7 +264,8 @@ export function TaskWorkspace({
     setIsCreateModalOpen(false);
   }
 
-  async function updateTask() {
+  async function updateTask(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     if (!editingTaskId) {
       return;
     }
@@ -449,7 +453,7 @@ export function TaskWorkspace({
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {feedback && !isCreateModalOpen ? (
+          {feedback && !isCreateModalOpen && !editingTask ? (
             <p className="mb-4 text-sm text-destructive">{feedback}</p>
           ) : null}
           {isLoading ? (
@@ -472,25 +476,20 @@ export function TaskWorkspace({
                   ? "Nenhuma tarefa futura cadastrada."
                   : "Nenhuma tarefa cadastrada."
               }
-              editingTaskId={editingTaskId}
-              editTaskForm={editTaskForm}
-              isSaving={isSaving}
               onAssignSprint={assignTaskToSprint}
-              onCancelEdit={cancelTaskEdit}
               onDelete={deleteTask}
               onEdit={startTaskEdit}
-              onEditField={setEditTaskField}
               onToggleEnvironment={
                 isFutureWorkspace ? undefined : toggleTaskEnvironment
               }
-              onSaveEdit={updateTask}
             />
           )}
         </CardContent>
       </Card>
 
       {isCreateModalOpen ? (
-        <CreateTaskModal
+        <TaskFormModal
+          mode="create"
           environmentTags={environmentTags}
           feedback={feedback}
           isFutureTask={isFutureWorkspace}
@@ -501,6 +500,23 @@ export function TaskWorkspace({
           sprints={sprints}
           statusTags={statusTags}
           taskForm={taskForm}
+        />
+      ) : null}
+
+      {editingTask ? (
+        <TaskFormModal
+          mode="edit"
+          environmentTags={environmentTags}
+          feedback={feedback}
+          isFutureTask={isFutureWorkspace}
+          isSaving={isSaving}
+          onClose={closeEditTaskModal}
+          onFieldChange={setEditTaskField}
+          onSubmit={updateTask}
+          sprints={sprints}
+          statusTags={statusTags}
+          taskForm={editTaskForm}
+          taskName={editingTask.nome}
         />
       ) : null}
     </div>
@@ -543,6 +559,15 @@ export function TaskWorkspace({
     setFeedback("");
     setEditingTaskId(task.id);
     setEditTaskForm(getTaskFormState(task, sprints));
+  }
+
+  function closeEditTaskModal() {
+    if (isSaving) {
+      return;
+    }
+
+    setFeedback("");
+    cancelTaskEdit();
   }
 
   function cancelTaskEdit() {
