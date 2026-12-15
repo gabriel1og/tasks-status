@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   createQueryCondition,
+  getQueryFieldOptions,
   getQueryOperators,
   QUERY_FIELDS,
   QUERY_OPERATOR_LABELS,
@@ -143,6 +144,21 @@ function ConditionValueInput({
           <option value="true">Sim</option>
           <option value="false">Não</option>
         </select>
+      ) : fieldType === "enum" ? (
+        <select
+          id={valueId}
+          aria-label={label}
+          value={condition.value}
+          className={selectInputClassName}
+          onChange={(event) => updateValue(event.target.value)}
+          required
+        >
+          {getQueryFieldOptions(condition.field).map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
       ) : fieldType === "date" ? (
         <DateField
           id={valueId}
@@ -201,6 +217,11 @@ function getValueSuggestions(
     tags
       .filter((tag) => tag.tipo === field)
       .forEach((tag) => values.set(tag.nome, tag.nome));
+  }
+  if (field === "scope_environment_tag_id") {
+    tags
+      .filter((tag) => tag.tipo === "ambiente")
+      .forEach((tag) => values.set(tag.id, tag.nome));
   }
   if (field === "sprint" || field === "sprint_id") {
     sprints.forEach((sprint) =>

@@ -5,6 +5,7 @@ const {
   QUERY_FIELDS,
   QUERY_OPERATOR_LABELS,
   createQueryCondition,
+  getQueryFieldOptions,
   getQueryOperators,
   validateQueryDefinition,
   filterQueryTasks,
@@ -35,6 +36,9 @@ function task(overrides = {}) {
     is_future: false,
     status: "Em andamento",
     ambiente: "Homologação",
+    task_type: "documentation",
+    environment_scope: "single",
+    scope_environment_tag_id: "environment-prod",
     created_at: "2026-09-11T12:00:00.000Z",
     ...overrides,
   };
@@ -318,4 +322,46 @@ test("a bad condition cannot hide behind a successful any condition", () => {
     "any",
   );
   assert.deepEqual(filterQueryTasks([task()], definition), []);
+});
+
+test("filters task type and environment scope by their fixed options", () => {
+  assert.deepEqual(getQueryOperators("task_type"), ["eq", "neq"]);
+  assert.deepEqual(getQueryOperators("environment_scope"), ["eq", "neq"]);
+  assert.deepEqual(
+    getQueryFieldOptions("environment_scope").map((option) => option.label),
+    ["Fluxo completo", "Ambiente único", "Não se aplica"],
+  );
+  assert.equal(createQueryCondition("task_type").value, "development");
+  assert.equal(createQueryCondition("environment_scope").value, "pipeline");
+
+  assert.ok(matches(task(), "task_type", "eq", "documentation"));
+  assert.ok(matches(task(), "task_type", "neq", "planning"));
+  assert.ok(matches(task(), "environment_scope", "eq", "single"));
+  assert.ok(!matches(task(), "environment_scope", "eq", "none"));
+  assert.ok(matches(task(), "scope_environment_tag_id", "eq", "environment-prod"));
+});
+
+test("missing type and scope behave like the database defaults", () => {
+  const legacyTask = task({ task_type: undefined, environment_scope: null });
+
+  assert.ok(matches(legacyTask, "task_type", "eq", "development"));
+  assert.ok(matches(legacyTask, "environment_scope", "eq", "pipeline"));
+  assert.ok(matches(legacyTask, "environment_scope", "neq", "none"));
+});
+
+test("rejects unknown options for type and scope conditions", () => {
+  assert.equal(
+    validateQueryDefinition(query([createQueryCondition("task_type")])),
+    null,
+  );
+  assert.equal(
+    validateQueryDefinition(
+      query([condition("environment_scope", "eq", "staging")]),
+    ),
+    "Escolha uma opção válida para cada condição.",
+  );
+  assert.equal(
+    validateQueryDefinition(query([condition("task_type", "contains", "doc")])),
+    "Escolha um operador compatível com o campo de cada condição.",
+  );
 });

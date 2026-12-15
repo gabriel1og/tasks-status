@@ -6,10 +6,13 @@ import type {
 } from "@/types/queries";
 import { validateQueryDefinition } from "@/lib/task-query-validation";
 import { getTaskGithubReferenceValues } from "@/lib/task-github";
+import { sanitizeEnvironmentScope } from "@/lib/task-environment-scope";
+import { sanitizeTaskType } from "@/lib/task-types";
 
 export {
   QUERY_FIELDS,
   QUERY_OPERATOR_LABELS,
+  getQueryFieldOptions,
   getQueryOperators,
   createQueryCondition,
 } from "@/lib/task-query-fields";
@@ -105,6 +108,19 @@ function matchesQueryCondition(
   }
   if (condition.field === "areas") {
     return matchesTextList(actualValue, condition);
+  }
+  if (
+    condition.field === "task_type" ||
+    condition.field === "environment_scope"
+  ) {
+    // Valores ausentes seguem o padrão do banco: development / pipeline.
+    const actualOption =
+      condition.field === "task_type"
+        ? sanitizeTaskType(actualValue)
+        : sanitizeEnvironmentScope(actualValue);
+    return condition.operator === "eq"
+      ? actualOption === condition.value
+      : actualOption !== condition.value;
   }
   const normalizedValue = normalizeQueryText(actualValue);
   if (condition.operator === "is_empty") return normalizedValue.length === 0;

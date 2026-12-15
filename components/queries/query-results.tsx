@@ -12,7 +12,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDate } from "@/lib/format";
+import {
+  NOT_APPLICABLE_ENVIRONMENT_LABEL,
+  sanitizeEnvironmentScope,
+  TASK_ENVIRONMENT_SCOPE_LABELS,
+} from "@/lib/task-environment-scope";
 import { getTaskCalendarDate } from "@/lib/task-queries";
+import { sanitizeTaskType, TASK_TYPE_LABELS } from "@/lib/task-types";
 import type { TagKind, TagOptionRow, TaskStatusRow } from "@/types/database";
 
 type QueryResultsProps = {
@@ -88,10 +94,12 @@ function ResultsTable({
         <TableRow>
           {[
             "Nome",
+            "Tipo",
             "Azure",
             "LiveOps",
             "Sprint",
             "Status",
+            "Escopo",
             "Ambiente",
             "Tarefa futura",
             "Criada em",
@@ -143,6 +151,9 @@ function ResultRow({
         </details>
       </TableCell>
       <TableCell className="whitespace-nowrap">
+        {TASK_TYPE_LABELS[sanitizeTaskType(task.task_type)]}
+      </TableCell>
+      <TableCell className="whitespace-nowrap">
         <ResultLink
           url={task.azure_url}
           text={task.azure}
@@ -160,8 +171,17 @@ function ResultRow({
       <TableCell>
         <ResultTag name={task.status} kind="status" tags={tags} />
       </TableCell>
+      <TableCell className="whitespace-nowrap">
+        <ResultScope task={task} tags={tags} />
+      </TableCell>
       <TableCell>
-        <ResultTag name={task.ambiente} kind="ambiente" tags={tags} />
+        {sanitizeEnvironmentScope(task.environment_scope) === "none" ? (
+          <span className="text-muted-foreground">
+            {NOT_APPLICABLE_ENVIRONMENT_LABEL}
+          </span>
+        ) : (
+          <ResultTag name={task.ambiente} kind="ambiente" tags={tags} />
+        )}
       </TableCell>
       <TableCell>{task.is_future ? "Sim" : "Não"}</TableCell>
       <TableCell className="whitespace-nowrap">
@@ -170,6 +190,31 @@ function ResultRow({
         </time>
       </TableCell>
     </TableRow>
+  );
+}
+
+function ResultScope({
+  task,
+  tags,
+}: {
+  task: TaskStatusRow;
+  tags: TagOptionRow[];
+}) {
+  const scope = sanitizeEnvironmentScope(task.environment_scope);
+  if (scope !== "single") return <>{TASK_ENVIRONMENT_SCOPE_LABELS[scope]}</>;
+
+  const targetTag = tags.find(
+    (tag) => tag.tipo === "ambiente" && tag.id === task.scope_environment_tag_id,
+  );
+  return (
+    <>
+      {TASK_ENVIRONMENT_SCOPE_LABELS.single}:{" "}
+      {targetTag ? (
+        targetTag.nome
+      ) : (
+        <span className="text-destructive">sem alvo</span>
+      )}
+    </>
   );
 }
 
