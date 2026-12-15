@@ -46,14 +46,16 @@ As tarefas possuem as colunas principais:
 - A rota `/environments` reutiliza `task_environment_statuses` como fonte de verdade e garante as tags padrao Sem Ambiente, Desenvolvimento, Homologacao e Producao para suas colunas fixas.
 - `task_statuses.areas` informa se Frontend e/ou Backend participam da tarefa. `task_environment_area_statuses` guarda o estado de cada area em cada ambiente; ausencia de area significa "nao se aplica", enquanto ausencia de status significa "nao informado".
 - `task_statuses.task_type` classifica a tarefa em `development` (padrao), `documentation` ou `planning`. Trocar o tipo no formulario aplica o escopo sugerido (`getSuggestedEnvironmentScope`): documentacao e planejamento sugerem `none`, desenvolvimento sugere `pipeline`; o usuario pode ajustar o escopo depois.
-- `task_statuses.environment_scope` define quais ambientes valem para a tarefa:
-  - `pipeline` (padrao): fluxo completo Desenvolvimento -> Homologacao -> Producao, com a analise de progressao original.
-  - `single`: um unico ambiente alvo em `scope_environment_tag_id` (Desenvolvimento, Homologacao ou Producao), alem do Local. Nao exige progressao; marcacoes fora do escopo tornam a tarefa incompativel.
-  - `none`: "Nao se aplica" (documentacao, planejamento). A tarefa grava `ambiente = ''`, fica fora da analise e do percentual de organizacao e e escondida por padrao em `/environments`.
+- `task_statuses.environment_scope` define se a tarefa usa ambientes:
+  - `pipeline` (padrao, "Ambientes rastreados"): a tarefa segue Desenvolvimento -> Homologacao -> Producao, pulando os ambientes marcados como "nao se aplica".
+  - `none`: "Nao se aplica" para a tarefa inteira (documentacao, planejamento). A tarefa grava `ambiente = ''`, fica fora da analise e do percentual de organizacao e e escondida por padrao em `/environments`.
+- Cada ambiente pode ser marcado como "nao se aplica" por tarefa em `task_environment_statuses.applicable = false` (check `applicable OR NOT available`). Isso cobre tarefas que valem para um, dois ou tres ambientes especificos. Ausencia de registro continua significando "se aplica e esta indisponivel".
+- A progressao exige o ambiente anterior que se aplica (com Homologacao "nao se aplica", Producao depende de Desenvolvimento). O ambiente atual precisa se aplicar e estar disponivel. Tarefa com todos os ambientes "nao se aplica" e tratada como "Nao se aplica" na analise.
+- O escopo `single` e a coluna `scope_environment_tag_id` foram removidos pela migration `20261216010000_add_environment_applicability.sql`, que converteu as tarefas de ambiente unico marcando os outros ambientes (exceto o Local) como "nao se aplica". `sanitizeEnvironmentScope` trata valores antigos como `pipeline`.
 - "Nao se aplica" e diferente da tag "Sem Ambiente": a tag continua representando o Local (codigo ainda nao publicado). Nunca use a tag para indicar tarefa sem ambiente.
-- Existe somente um ambiente alvo por tarefa. `scope_environment_tag_id` so pode ser preenchido com `environment_scope = 'single'` (check no banco) e usa FK composta com `tag_options(id, user_id)` e `ON DELETE SET NULL (scope_environment_tag_id)`: remover a tag deixa a tarefa como ambiente unico sem alvo, sinalizada na UI. `/settings` pede confirmacao antes de remover uma tag usada como alvo.
-- Ao mudar o escopo, as marcacoes antigas em `task_environment_statuses` nao sao apagadas: elas sao ignoradas pelas regras de escopo e podem ser desmarcadas na matriz de `/environments`.
-- Regras de tipo e escopo ficam em `lib/task-types.ts` e `lib/task-environment-scope.ts`. Telas e filtros devem usar `isEnvironmentTagInTaskScope`/`isTrackedColumnInTaskScope` com o id da tag Local (`findLocalEnvironmentTagId`/`getLocalEnvironmentTagId`) em vez de repetir a regra.
+- No formulario da tarefa, "Ambientes que se aplicam" grava os desmarcados como "nao se aplica" (`buildEnvironmentApplicabilityChanges`). Na matriz de `/environments` e no modal de ambientes de `/status`, `EnvironmentStateControl` alterna Disponivel/Indisponivel e marca ou desfaz "Nao se aplica".
+- Ao mudar o escopo para `none`, as marcacoes antigas em `task_environment_statuses` nao sao apagadas: elas sao ignoradas e podem ser desmarcadas na matriz de `/environments`.
+- Regras de tipo e escopo ficam em `lib/task-types.ts`, `lib/task-environment-scope.ts` e `lib/task-environments.ts`. Telas e filtros devem usar `isEnvironmentTagInTaskScope(task, availability, tagId)`/`isTrackedColumnInTaskScope` em vez de repetir a regra.
 
 ## Estrutura importante
 
@@ -94,8 +96,8 @@ Tabelas atuais:
 
 - `user_settings`: existe no schema, mas a UI atual nao usa card de perfil.
 - `tag_options`: tags de `status` e `ambiente`, com nome e cor.
-- `task_statuses`: tarefas acompanhadas pela equipe, com tipo (`task_type`), escopo de ambientes (`environment_scope`) e ambiente alvo opcional (`scope_environment_tag_id`).
-- `task_environment_statuses`: disponibilidade de cada tarefa por tag de ambiente.
+- `task_statuses`: tarefas acompanhadas pela equipe, com tipo (`task_type`) e escopo de ambientes (`environment_scope`).
+- `task_environment_statuses`: disponibilidade de cada tarefa por tag de ambiente e se o ambiente se aplica (`applicable`).
 - `task_environment_area_statuses`: estado opcional de Frontend ou Backend por tarefa e ambiente.
 - `saved_queries`: criterios das queries, pasta e favorito por usuario.
 - `query_folders`: pastas de queries por usuario; ao excluir uma pasta, o trigger move suas queries para a raiz.
@@ -192,7 +194,9 @@ node_modules\.bin\next.cmd build
 - Matriz exclusiva e editavel de disponibilidade por ambiente em `/environments`.
 - Analise de compatibilidade, percentual de organizacao e filtro por diagnostico.
 - Comparacao opcional entre Frontend e Backend dentro de cada ambiente.
-- Tipo de tarefa (Desenvolvimento, Documentacao, Planejamento) e escopo de ambientes (Fluxo completo, Ambiente unico, Nao se aplica) em cadastro, edicao, filtros, rastreamento, queries e distribuicao das sprints.
+- Tipo de tarefa (Desenvolvimento, Documentacao, Planejamento) e escopo de ambientes (Ambientes rastreados, Nao se aplica) em cadastro, edicao, filtros, rastreamento, queries e distribuicao das sprints.
+- "Nao se aplica" por ambiente, para tarefas que valem so para alguns ambientes, no formulario, na matriz de `/environments` e no modal de ambientes de `/status`.
+- Edicao de tarefas em modal com secoes, no lugar da linha editavel da tabela.
 - Criacao, edicao e remocao de tags de Status e Ambiente.
 - Propagacao de renome de status/ambiente para tarefas existentes.
 - Policies de update no Supabase para tags e tarefas.
