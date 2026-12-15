@@ -172,7 +172,7 @@ function ResultRow({
         <ResultTag name={task.status} kind="status" tags={tags} />
       </TableCell>
       <TableCell className="whitespace-nowrap">
-        <ResultScope task={task} tags={tags} />
+        {TASK_ENVIRONMENT_SCOPE_LABELS[sanitizeEnvironmentScope(task.environment_scope)]}
       </TableCell>
       <TableCell>
         {sanitizeEnvironmentScope(task.environment_scope) === "none" ? (
@@ -190,31 +190,6 @@ function ResultRow({
         </time>
       </TableCell>
     </TableRow>
-  );
-}
-
-function ResultScope({
-  task,
-  tags,
-}: {
-  task: TaskStatusRow;
-  tags: TagOptionRow[];
-}) {
-  const scope = sanitizeEnvironmentScope(task.environment_scope);
-  if (scope !== "single") return <>{TASK_ENVIRONMENT_SCOPE_LABELS[scope]}</>;
-
-  const targetTag = tags.find(
-    (tag) => tag.tipo === "ambiente" && tag.id === task.scope_environment_tag_id,
-  );
-  return (
-    <>
-      {TASK_ENVIRONMENT_SCOPE_LABELS.single}:{" "}
-      {targetTag ? (
-        targetTag.nome
-      ) : (
-        <span className="text-destructive">sem alvo</span>
-      )}
-    </>
   );
 }
 

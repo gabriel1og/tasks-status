@@ -61,7 +61,7 @@ test("marks a task compatible when progression and current environment agree", (
   const report = analyzeTaskEnvironmentConsistency(
     createTask({ ambiente: "Homologacao" }),
     columns,
-    { "task-1": { dev: true, hom: true, prod: false } },
+    { "task-1": { dev: "available", hom: "available", prod: "unavailable" } },
   );
 
   assert.equal(report.status, "compatible");
@@ -82,7 +82,7 @@ test("reports progression gaps and current environment divergence", () => {
   const report = analyzeTaskEnvironmentConsistency(
     createTask({ ambiente: "Homologacao" }),
     columns,
-    { "task-1": { dev: false, hom: false, prod: true } },
+    { "task-1": { dev: "unavailable", hom: "unavailable", prod: "available" } },
   );
 
   assert.equal(report.status, "incompatible");
@@ -142,15 +142,6 @@ function createTrackedColumns() {
   ]);
 }
 
-function createSingleTask(overrides = {}) {
-  return createTask({
-    environment_scope: "single",
-    scope_environment_tag_id: "prod",
-    ambiente: "Producao",
-    ...overrides,
-  });
-}
-
 test("ignores availability of tasks without environment", () => {
   const { analyzeTaskEnvironmentConsistency } = loadTypeScript(
     "lib/environment-tracking.ts",
@@ -158,126 +149,110 @@ test("ignores availability of tasks without environment", () => {
   const report = analyzeTaskEnvironmentConsistency(
     createTask({ environment_scope: "none", ambiente: "" }),
     createTrackedColumns(),
-    { "task-1": { dev: true, prod: true } },
+    { "task-1": { dev: "available", prod: "available" } },
   );
 
   assert.equal(report.status, "not_applicable");
   assert.equal(report.availableEnvironmentCount, 0);
 });
 
-test("does not require progression for single environment tasks", () => {
+test("skips environments that do not apply in the progression", () => {
   const { analyzeTaskEnvironmentConsistency } = loadTypeScript(
     "lib/environment-tracking.ts",
   );
   const report = analyzeTaskEnvironmentConsistency(
-    createSingleTask(),
+    createTask({ ambiente: "Producao" }),
     createTrackedColumns(),
-    { "task-1": { local: true, prod: true } },
+    { "task-1": { dev: "available", hom: "not_applicable", prod: "available" } },
   );
 
   assert.equal(report.status, "compatible");
   assert.equal(report.availableEnvironmentCount, 2);
 });
 
-test("reports environments marked outside the single scope", () => {
+test("requires the previous applicable environment", () => {
   const { analyzeTaskEnvironmentConsistency } = loadTypeScript(
     "lib/environment-tracking.ts",
   );
   const report = analyzeTaskEnvironmentConsistency(
-    createSingleTask(),
+    createTask({ ambiente: "Producao" }),
     createTrackedColumns(),
-    { "task-1": { hom: true, prod: true } },
+    { "task-1": { dev: "unavailable", hom: "not_applicable", prod: "available" } },
   );
 
   assert.equal(report.status, "incompatible");
-  assert.match(report.reasons.join(" "), /Homologação está marcado fora do escopo/);
-  assert.doesNotMatch(report.reasons.join(" "), /sem Homologação|sem Desenvolvimento/);
+  assert.match(report.reasons.join(" "), /Produção está disponível sem Desenvolvimento/);
 });
 
-test("reports a current environment outside the single scope", () => {
+test("accepts tasks that apply only to one environment", () => {
   const { analyzeTaskEnvironmentConsistency } = loadTypeScript(
     "lib/environment-tracking.ts",
   );
   const report = analyzeTaskEnvironmentConsistency(
-    createSingleTask({ ambiente: "Desenvolvimento" }),
+    createTask({ ambiente: "Producao" }),
     createTrackedColumns(),
-    { "task-1": { prod: true } },
+    {
+      "task-1": {
+        dev: "not_applicable",
+        hom: "not_applicable",
+        prod: "available",
+      },
+    },
+  );
+
+  assert.equal(report.status, "compatible");
+});
+
+test("reports a current environment that does not apply to the task", () => {
+  const { analyzeTaskEnvironmentConsistency } = loadTypeScript(
+    "lib/environment-tracking.ts",
+  );
+  const report = analyzeTaskEnvironmentConsistency(
+    createTask({ ambiente: "Homologacao" }),
+    createTrackedColumns(),
+    { "task-1": { dev: "available", hom: "not_applicable" } },
   );
 
   assert.equal(report.status, "incompatible");
-  assert.match(report.reasons.join(" "), /fora do escopo da tarefa/);
+  assert.match(report.reasons.join(" "), /não se aplica à tarefa/);
 });
 
-test("reports single scope tasks without a valid target", () => {
-  const { analyzeTaskEnvironmentConsistency } = loadTypeScript(
-    "lib/environment-tracking.ts",
-  );
-  const withoutTarget = analyzeTaskEnvironmentConsistency(
-    createSingleTask({ scope_environment_tag_id: null, ambiente: "" }),
-    createTrackedColumns(),
-    {},
-  );
-  const localTarget = analyzeTaskEnvironmentConsistency(
-    createSingleTask({ scope_environment_tag_id: "local", ambiente: "" }),
-    createTrackedColumns(),
-    {},
-  );
-
-  assert.equal(withoutTarget.status, "incompatible");
-  assert.match(withoutTarget.reasons.join(" "), /sem ambiente alvo/);
-  assert.equal(localTarget.status, "incompatible");
-  assert.match(localTarget.reasons.join(" "), /ambiente alvo deve ser/);
-});
-
-test("marks single scope tasks without availability as untracked", () => {
+test("treats tasks without any applicable environment as not applicable", () => {
   const { analyzeTaskEnvironmentConsistency } = loadTypeScript(
     "lib/environment-tracking.ts",
   );
   const report = analyzeTaskEnvironmentConsistency(
-    createSingleTask({ ambiente: "" }),
+    createTask({ ambiente: "" }),
     createTrackedColumns(),
-    {},
+    {
+      "task-1": {
+        local: "not_applicable",
+        dev: "not_applicable",
+        hom: "not_applicable",
+        prod: "not_applicable",
+      },
+    },
   );
 
-  assert.equal(report.status, "untracked");
+  assert.equal(report.status, "not_applicable");
 });
 
-test("exposes the local tag and the valid single scope targets", () => {
+test("exposes the local tag and the columns that apply to the task", () => {
   const {
+    findLocalEnvironmentTagId,
     getLocalEnvironmentTagId,
-    getSingleScopeTargetColumns,
     isTrackedColumnInTaskScope,
   } = loadTypeScript("lib/environment-tracking.ts");
   const columns = createTrackedColumns();
-  const task = createSingleTask();
+  const task = createTask();
+  const availability = { "task-1": { dev: "not_applicable" } };
 
   assert.equal(getLocalEnvironmentTagId(columns), "local");
-  assert.deepEqual(
-    getSingleScopeTargetColumns(columns).map((column) => column.tag.id),
-    ["dev", "hom", "prod"],
-  );
-  assert.deepEqual(
-    columns
-      .filter((column) => isTrackedColumnInTaskScope(task, column, columns))
-      .map((column) => column.key),
-    ["local", "production"],
-  );
-});
-
-test("finds the local tag and single scope targets from environment tags", () => {
-  const { findLocalEnvironmentTagId, getSingleScopeTargetTags } =
-    loadTypeScript("lib/environment-tracking.ts");
-  const tags = [
-    createTag("qa", "QA"),
-    createTag("local", "Sem Ambiente"),
-    createTag("prod", "Produção"),
-    createTag("dev", "Dev"),
-  ];
-
-  assert.equal(findLocalEnvironmentTagId(tags), "local");
   assert.equal(findLocalEnvironmentTagId([createTag("dev", "Dev")]), null);
   assert.deepEqual(
-    getSingleScopeTargetTags(tags).map((tag) => tag.id),
-    ["dev", "prod"],
+    columns
+      .filter((column) => isTrackedColumnInTaskScope(task, column, availability))
+      .map((column) => column.key),
+    ["local", "homologation", "production"],
   );
 });

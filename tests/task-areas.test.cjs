@@ -111,40 +111,39 @@ test("summarizes only tasks that compare both areas", () => {
   );
 });
 
-test("does not compare areas outside the task environment scope", () => {
+test("does not compare areas in environments that do not apply", () => {
   const { getTaskAreaComparison, summarizeTaskAreaComparisons } =
     loadTypeScript("lib/task-areas.ts");
-  const singleTask = {
+  const trackedTask = {
     id: "task-1",
     areas: ["frontend", "backend"],
-    environment_scope: "single",
-    scope_environment_tag_id: "prod",
+    environment_scope: "pipeline",
   };
   const documentationTask = {
     id: "task-2",
     areas: ["frontend", "backend"],
     environment_scope: "none",
-    scope_environment_tag_id: null,
   };
+  const availability = { "task-1": { hom: "not_applicable" } };
 
-  assert.deepEqual(getTaskAreaComparison(singleTask, [], "hom", "local"), {
+  assert.deepEqual(getTaskAreaComparison(trackedTask, [], "hom", availability), {
     status: "out_of_scope",
-    label: "Fora do escopo",
+    label: "Não se aplica",
   });
   assert.equal(
-    getTaskAreaComparison(singleTask, [], "local", "local").status,
+    getTaskAreaComparison(trackedTask, [], "prod", availability).status,
     "incomplete",
   );
   assert.equal(
-    getTaskAreaComparison(documentationTask, [], "dev", "local").status,
+    getTaskAreaComparison(documentationTask, [], "dev", availability).status,
     "out_of_scope",
   );
   assert.deepEqual(
     summarizeTaskAreaComparisons(
-      [singleTask, documentationTask],
+      [trackedTask, documentationTask],
       [],
       "hom",
-      "local",
+      availability,
     ),
     {
       aligned: 0,

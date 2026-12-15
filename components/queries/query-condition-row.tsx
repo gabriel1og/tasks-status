@@ -218,11 +218,6 @@ function getValueSuggestions(
       .filter((tag) => tag.tipo === field)
       .forEach((tag) => values.set(tag.nome, tag.nome));
   }
-  if (field === "scope_environment_tag_id") {
-    tags
-      .filter((tag) => tag.tipo === "ambiente")
-      .forEach((tag) => values.set(tag.id, tag.nome));
-  }
   if (field === "sprint" || field === "sprint_id") {
     sprints.forEach((sprint) =>
       values.set(field === "sprint_id" ? sprint.id : sprint.nome, sprint.nome),

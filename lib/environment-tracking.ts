@@ -1,8 +1,8 @@
+import { sanitizeEnvironmentScope } from "@/lib/task-environment-scope";
 import {
+  getEnvironmentAvailability,
   isEnvironmentTagInTaskScope,
-  sanitizeEnvironmentScope,
-} from "@/lib/task-environment-scope";
-import { getEnvironmentAvailability } from "@/lib/task-environments";
+} from "@/lib/task-environments";
 import type { TaskEnvironmentAvailability } from "@/lib/task-environments";
 import type { TagOptionRow, TaskStatusRow } from "@/types/database";
 
@@ -129,48 +129,19 @@ export function findLocalEnvironmentTagId(
 }
 
 /**
- * Tags que podem ser escolhidas como alvo do ambiente único.
- * Exemplo: getSingleScopeTargetTags(environmentTags).map((tag) => tag.nome).
- */
-export function getSingleScopeTargetTags(
-  environmentTags: TagOptionRow[],
-): TagOptionRow[] {
-  return getSingleScopeTargetColumns(
-    resolveTrackedEnvironmentColumns(environmentTags),
-  ).map((column) => column.tag);
-}
-
-/**
- * Colunas que podem ser alvo do escopo de ambiente único.
- * Exemplo: getSingleScopeTargetColumns(columns).map(({ tag }) => tag.nome).
- */
-export function getSingleScopeTargetColumns(
-  columns: TrackedEnvironmentColumn[],
-): Array<TrackedEnvironmentColumn & { tag: TagOptionRow }> {
-  return columns.filter(
-    (column): column is TrackedEnvironmentColumn & { tag: TagOptionRow } =>
-      column.key !== "local" && Boolean(column.tag),
-  );
-}
-
-/**
- * Indica se uma coluna operacional pertence ao escopo da tarefa.
- * Exemplo: isTrackedColumnInTaskScope(task, column, columns).
+ * Indica se uma coluna operacional se aplica à tarefa.
+ * Exemplo: isTrackedColumnInTaskScope(task, column, availability).
  */
 export function isTrackedColumnInTaskScope(
-  task: Pick<TaskStatusRow, "environment_scope" | "scope_environment_tag_id">,
+  task: Pick<TaskStatusRow, "id" | "environment_scope">,
   column: TrackedEnvironmentColumn,
-  columns: TrackedEnvironmentColumn[],
+  availability: TaskEnvironmentAvailability,
 ): boolean {
   if (!column.tag) {
     return sanitizeEnvironmentScope(task.environment_scope) === "pipeline";
   }
 
-  return isEnvironmentTagInTaskScope(
-    task,
-    column.tag.id,
-    getLocalEnvironmentTagId(columns),
-  );
+  return isEnvironmentTagInTaskScope(task, availability, column.tag.id);
 }
 
 /**
@@ -199,17 +170,23 @@ export function analyzeTaskEnvironmentConsistency(
     availability,
   );
   const inScopeColumns = columns.filter((column) =>
-    isTrackedColumnInTaskScope(task, column, columns),
+    isTrackedColumnInTaskScope(task, column, availability),
   );
-  const scopeIssues =
-    scope === "single"
-      ? getSingleScopeIssues(task, columns, inScopeColumns, availableByKey)
-      : [];
+
+  if (!inScopeColumns.length) {
+    return {
+      taskId: task.id,
+      status: "not_applicable",
+      reasons: ["Nenhum ambiente se aplica à tarefa."],
+      availableEnvironmentCount: 0,
+    };
+  }
+
   const availableEnvironmentCount = inScopeColumns.filter(
     (column) => availableByKey[column.key],
   ).length;
 
-  if (!availableEnvironmentCount && !scopeIssues.length) {
+  if (!availableEnvironmentCount) {
     return {
       taskId: task.id,
       status: "untracked",
@@ -218,10 +195,7 @@ export function analyzeTaskEnvironmentConsistency(
     };
   }
 
-  const reasons = [
-    ...scopeIssues,
-    ...(scope === "pipeline" ? getProgressionIssues(availableByKey) : []),
-  ];
+  const reasons = getProgressionIssues(inScopeColumns, availableByKey);
   const currentEnvironmentIssue = getCurrentEnvironmentIssue(
     task,
     columns,
@@ -238,11 +212,7 @@ export function analyzeTaskEnvironmentConsistency(
     status: reasons.length ? "incompatible" : "compatible",
     reasons: reasons.length
       ? reasons
-      : [
-          scope === "single"
-            ? "Ambiente único disponível conforme o escopo."
-            : "Progressão entre ambientes sem lacunas.",
-        ],
+      : ["Progressão entre ambientes sem lacunas."],
     availableEnvironmentCount,
   };
 }
@@ -301,50 +271,27 @@ function buildAvailableEnvironmentLookup(
   );
 }
 
+/**
+ * Cada ambiente publicado exige o ambiente anterior que se aplica à tarefa.
+ * Exemplo: com Homologação "não se aplica", Produção depende de Desenvolvimento.
+ */
 function getProgressionIssues(
-  availableByKey: Record<TrackedEnvironmentKey, boolean>,
-): string[] {
-  const reasons: string[] = [];
-
-  if (availableByKey.homologation && !availableByKey.development) {
-    reasons.push("Homologação está disponível sem Desenvolvimento.");
-  }
-  if (availableByKey.production && !availableByKey.homologation) {
-    reasons.push("Produção está disponível sem Homologação.");
-  }
-
-  return reasons;
-}
-
-function getSingleScopeIssues(
-  task: TaskStatusRow,
-  columns: TrackedEnvironmentColumn[],
   inScopeColumns: TrackedEnvironmentColumn[],
   availableByKey: Record<TrackedEnvironmentKey, boolean>,
 ): string[] {
-  const reasons: string[] = [];
-  const targetColumn = getSingleScopeTargetColumns(columns).find(
-    (column) => column.tag.id === task.scope_environment_tag_id,
+  const progression = inScopeColumns.filter(
+    (column) => column.key !== "local",
   );
 
-  if (!task.scope_environment_tag_id) {
-    reasons.push("Ambiente único sem ambiente alvo definido.");
-  } else if (!targetColumn) {
-    reasons.push(
-      "O ambiente alvo deve ser Desenvolvimento, Homologação ou Produção.",
-    );
-  }
+  return progression.flatMap((column, index) => {
+    const previousColumn = progression[index - 1];
 
-  columns
-    .filter(
-      (column) =>
-        availableByKey[column.key] && !inScopeColumns.includes(column),
-    )
-    .forEach((column) => {
-      reasons.push(`${column.label} está marcado fora do escopo da tarefa.`);
-    });
-
-  return reasons;
+    return previousColumn &&
+      availableByKey[column.key] &&
+      !availableByKey[previousColumn.key]
+      ? [`${column.label} está disponível sem ${previousColumn.label}.`]
+      : [];
+  });
 }
 
 function getCurrentEnvironmentIssue(
@@ -366,7 +313,7 @@ function getCurrentEnvironmentIssue(
     return `O ambiente atual "${task.ambiente}" não faz parte do rastreamento padrão.`;
   }
   if (!inScopeColumns.includes(currentColumn)) {
-    return `O ambiente atual "${task.ambiente}" está fora do escopo da tarefa.`;
+    return `O ambiente atual "${task.ambiente}" não se aplica à tarefa.`;
   }
   if (!availableByKey[currentColumn.key]) {
     return `O ambiente atual "${task.ambiente}" não está marcado como disponível.`;

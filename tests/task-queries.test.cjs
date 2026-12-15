@@ -37,8 +37,7 @@ function task(overrides = {}) {
     status: "Em andamento",
     ambiente: "Homologação",
     task_type: "documentation",
-    environment_scope: "single",
-    scope_environment_tag_id: "environment-prod",
+    environment_scope: "pipeline",
     created_at: "2026-09-11T12:00:00.000Z",
     ...overrides,
   };
@@ -329,16 +328,15 @@ test("filters task type and environment scope by their fixed options", () => {
   assert.deepEqual(getQueryOperators("environment_scope"), ["eq", "neq"]);
   assert.deepEqual(
     getQueryFieldOptions("environment_scope").map((option) => option.label),
-    ["Fluxo completo", "Ambiente único", "Não se aplica"],
+    ["Ambientes rastreados", "Não se aplica"],
   );
   assert.equal(createQueryCondition("task_type").value, "development");
   assert.equal(createQueryCondition("environment_scope").value, "pipeline");
 
   assert.ok(matches(task(), "task_type", "eq", "documentation"));
   assert.ok(matches(task(), "task_type", "neq", "planning"));
-  assert.ok(matches(task(), "environment_scope", "eq", "single"));
+  assert.ok(matches(task(), "environment_scope", "eq", "pipeline"));
   assert.ok(!matches(task(), "environment_scope", "eq", "none"));
-  assert.ok(matches(task(), "scope_environment_tag_id", "eq", "environment-prod"));
 });
 
 test("missing type and scope behave like the database defaults", () => {

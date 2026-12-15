@@ -32,40 +32,7 @@ test("suggests no environment for documentation and planning tasks", () => {
   assert.equal(getSuggestedEnvironmentScope("planning"), "none");
 });
 
-test("limits environment tags according to the task scope", () => {
-  const { isEnvironmentTagInTaskScope } = scopeModule();
-  const pipeline = { environment_scope: "pipeline", scope_environment_tag_id: null };
-  const none = { environment_scope: "none", scope_environment_tag_id: null };
-  const single = { environment_scope: "single", scope_environment_tag_id: "prod" };
-
-  assert.equal(isEnvironmentTagInTaskScope(pipeline, "hom", "local"), true);
-  assert.equal(isEnvironmentTagInTaskScope(none, "dev", "local"), false);
-  assert.equal(isEnvironmentTagInTaskScope(single, "prod", "local"), true);
-  assert.equal(isEnvironmentTagInTaskScope(single, "local", "local"), true);
-  assert.equal(isEnvironmentTagInTaskScope(single, "hom", "local"), false);
-  assert.equal(isEnvironmentTagInTaskScope(single, "local", null), false);
-});
-
-test("flags a single environment scope without target as incomplete", () => {
-  const { hasIncompleteEnvironmentScope } = scopeModule();
-
-  assert.equal(
-    hasIncompleteEnvironmentScope({
-      environment_scope: "single",
-      scope_environment_tag_id: null,
-    }),
-    true,
-  );
-  assert.equal(
-    hasIncompleteEnvironmentScope({
-      environment_scope: "none",
-      scope_environment_tag_id: null,
-    }),
-    false,
-  );
-});
-
-test("clears target and current environment for tasks without environment", () => {
+test("clears the current environment for tasks without environment", () => {
   const { normalizeTaskEnvironmentFields } = scopeModule();
 
   assert.deepEqual(
@@ -73,67 +40,47 @@ test("clears target and current environment for tasks without environment", () =
       {
         nome: "Documentar API",
         environment_scope: "none",
-        scope_environment_tag_id: "prod",
         ambiente: "Desenvolvimento",
       },
       environmentTags,
-      "local",
     ),
-    {
-      nome: "Documentar API",
-      environment_scope: "none",
-      scope_environment_tag_id: null,
-      ambiente: "",
-    },
+    { nome: "Documentar API", environment_scope: "none", ambiente: "" },
   );
 });
 
-test("drops the target of full pipeline tasks and keeps their environment", () => {
-  const { normalizeTaskEnvironmentFields } = scopeModule();
-  const normalized = normalizeTaskEnvironmentFields(
-    {
-      environment_scope: "pipeline",
-      scope_environment_tag_id: "prod",
-      ambiente: "Homologacao",
-    },
-    environmentTags,
-    "local",
-  );
+test("treats the removed single scope as tracked environments", () => {
+  const { sanitizeEnvironmentScope } = scopeModule();
 
-  assert.equal(normalized.scope_environment_tag_id, null);
-  assert.equal(normalized.ambiente, "Homologacao");
+  assert.equal(sanitizeEnvironmentScope("single"), "pipeline");
 });
 
-test("keeps single scope environments inside local or the target", () => {
+test("keeps the current environment only when it applies to the task", () => {
   const { normalizeTaskEnvironmentFields } = scopeModule();
-  const single = {
-    environment_scope: "single",
-    scope_environment_tag_id: "prod",
-  };
+  const pipeline = { environment_scope: "pipeline" };
 
   assert.equal(
     normalizeTaskEnvironmentFields(
-      { ...single, ambiente: "Producao" },
+      { ...pipeline, ambiente: "Homologacao" },
       environmentTags,
-      "local",
+      ["prod"],
     ).ambiente,
-    "Producao",
+    "Homologacao",
   );
   assert.equal(
     normalizeTaskEnvironmentFields(
-      { ...single, ambiente: "Homologacao" },
+      { ...pipeline, ambiente: "Producao" },
       environmentTags,
-      "local",
+      ["local", "prod"],
     ).ambiente,
-    "Sem Ambiente",
+    "Desenvolvimento",
   );
   assert.equal(
     normalizeTaskEnvironmentFields(
-      { ...single, ambiente: "" },
+      { ...pipeline, ambiente: "" },
       environmentTags,
-      null,
+      ["prod"],
     ).ambiente,
-    "Producao",
+    "",
   );
 });
 
@@ -146,7 +93,7 @@ test("displays not applicable instead of the stored environment", () => {
   );
   assert.equal(
     getTaskEnvironmentDisplayName({
-      environment_scope: "single",
+      environment_scope: "pipeline",
       ambiente: "Producao",
     }),
     "Producao",

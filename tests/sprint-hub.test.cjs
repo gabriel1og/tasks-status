@@ -112,7 +112,7 @@ test("summarizes tasks by status and environment", () => {
 test("summarizes tasks without environment and by task type", () => {
   const tasks = [
     { status: "Pendente", ambiente: "", environment_scope: "none", task_type: "documentation" },
-    { status: "Pendente", ambiente: "Producao", environment_scope: "single", task_type: "development" },
+    { status: "Pendente", ambiente: "Producao", environment_scope: "pipeline", task_type: "development" },
     { status: "Pendente", ambiente: "", environment_scope: "none", task_type: "planning" },
   ];
 

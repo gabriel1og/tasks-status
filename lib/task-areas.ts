@@ -1,4 +1,5 @@
-import { isEnvironmentTagInTaskScope } from "@/lib/task-environment-scope";
+import { isEnvironmentTagInTaskScope } from "@/lib/task-environments";
+import type { TaskEnvironmentAvailability } from "@/lib/task-environments";
 import type {
   TaskArea,
   TaskEnvironmentAreaStatus,
@@ -105,19 +106,17 @@ export function compareTaskAreas(
 
 /**
  * Compara as áreas persistidas de uma tarefa em um ambiente.
- * Ambientes fora do escopo da tarefa não são comparados.
- * Exemplo: getTaskAreaComparison(task, rows, tagId, localTagId).
+ * Ambientes que não se aplicam à tarefa não são comparados.
+ * Exemplo: getTaskAreaComparison(task, rows, tagId, availability).
  */
 export function getTaskAreaComparison(
   task: TaskStatusRow,
   rows: TaskEnvironmentAreaStatusRow[],
   environmentTagId: string,
-  localEnvironmentTagId: string | null = null,
+  availability: TaskEnvironmentAvailability = {},
 ): TaskAreaComparison {
-  if (
-    !isEnvironmentTagInTaskScope(task, environmentTagId, localEnvironmentTagId)
-  ) {
-    return { status: "out_of_scope", label: "Fora do escopo" };
+  if (!isEnvironmentTagInTaskScope(task, availability, environmentTagId)) {
+    return { status: "out_of_scope", label: "Não se aplica" };
   }
 
   const getStatus = (area: TaskArea) =>
@@ -130,12 +129,12 @@ export function getTaskAreaComparison(
   );
 }
 
-/** Resume os diagnósticos comparáveis de um ambiente. Exemplo: summarizeTaskAreaComparisons(tasks, rows, tagId, localTagId). */
+/** Resume os diagnósticos comparáveis de um ambiente. Exemplo: summarizeTaskAreaComparisons(tasks, rows, tagId, availability). */
 export function summarizeTaskAreaComparisons(
   tasks: TaskStatusRow[],
   rows: TaskEnvironmentAreaStatusRow[],
   environmentTagId: string,
-  localEnvironmentTagId: string | null = null,
+  availability: TaskEnvironmentAvailability = {},
 ): TaskAreaComparisonSummary {
   const summary: TaskAreaComparisonSummary = {
     aligned: 0,
@@ -150,7 +149,7 @@ export function summarizeTaskAreaComparisons(
       task,
       rows,
       environmentTagId,
-      localEnvironmentTagId,
+      availability,
     );
     if (
       status === "out_of_scope" ||

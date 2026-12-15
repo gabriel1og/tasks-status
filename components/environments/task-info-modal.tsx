@@ -12,25 +12,37 @@ import {
   sanitizeEnvironmentScope,
   TASK_ENVIRONMENT_SCOPE_LABELS,
 } from "@/lib/task-environment-scope";
+import { getNotApplicableEnvironmentTagIds } from "@/lib/task-environments";
+import type { TaskEnvironmentAvailability } from "@/lib/task-environments";
 import { sanitizeTaskType, TASK_TYPE_LABELS } from "@/lib/task-types";
 import type { TagOptionRow, TaskStatusRow } from "@/types/database";
 
 type TaskInfoModalProps = {
   task: TaskStatusRow;
   tags: TagOptionRow[];
+  availability: TaskEnvironmentAvailability;
   onClose: () => void;
 };
 
-/** Exibe os detalhes operacionais da tarefa. Exemplo: <TaskInfoModal task={task} tags={tags} onClose={close} />. */
-export function TaskInfoModal({ task, tags, onClose }: TaskInfoModalProps) {
+/** Exibe os detalhes operacionais da tarefa. Exemplo: <TaskInfoModal task={task} tags={tags} availability={availability} onClose={close} />. */
+export function TaskInfoModal({
+  task,
+  tags,
+  availability,
+  onClose,
+}: TaskInfoModalProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const scope = sanitizeEnvironmentScope(task.environment_scope);
-  const targetTag = tags.find(
-    (tag) => tag.tipo === "ambiente" && tag.id === task.scope_environment_tag_id,
+  const notApplicableIds = getNotApplicableEnvironmentTagIds(
+    availability,
+    task.id,
   );
+  const notApplicableNames = tags
+    .filter((tag) => tag.tipo === "ambiente" && notApplicableIds.includes(tag.id))
+    .map((tag) => tag.nome);
   const scopeDescription =
-    scope === "single"
-      ? `${TASK_ENVIRONMENT_SCOPE_LABELS.single}: ${targetTag?.nome ?? "alvo não definido"}`
+    scope === "pipeline" && notApplicableNames.length
+      ? `${TASK_ENVIRONMENT_SCOPE_LABELS.pipeline} · Não se aplica: ${notApplicableNames.join(", ")}`
       : TASK_ENVIRONMENT_SCOPE_LABELS[scope];
 
   useEffect(() => {

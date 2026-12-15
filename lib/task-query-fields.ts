@@ -53,11 +53,6 @@ export const QUERY_FIELDS: QueryFieldDescription[] = [
       label: TASK_ENVIRONMENT_SCOPE_LABELS[scope],
     })),
   },
-  {
-    value: "scope_environment_tag_id",
-    label: "ID do ambiente alvo",
-    type: "text",
-  },
   { value: "created_at", label: "Data de criação", type: "date" },
   { value: "id", label: "ID da tarefa", type: "text" },
   { value: "user_id", label: "ID do usuário", type: "text" },

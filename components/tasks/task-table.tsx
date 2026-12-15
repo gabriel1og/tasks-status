@@ -26,7 +26,9 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import {
   buildTaskEnvironmentAvailability,
+  getNotApplicableEnvironmentTagIds,
   taskMatchesAvailableEnvironment,
+  type EnvironmentAvailabilityState,
   type TaskEnvironmentAvailability,
 } from "@/lib/task-environments";
 import {
@@ -37,7 +39,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { findLocalEnvironmentTagId } from "@/lib/environment-tracking";
 import { sanitizeTaskAreas, TASK_AREA_LABELS } from "@/lib/task-areas";
 import {
   getTaskEnvironmentDisplayName,
@@ -76,7 +77,7 @@ type TaskTableProps = {
   onToggleEnvironment?: (
     task: TaskStatusRow,
     environmentTag: TagOptionRow,
-    available: boolean,
+    state: EnvironmentAvailabilityState,
   ) => void;
 };
 
@@ -119,10 +120,6 @@ export function TaskTable({
     () => buildTaskEnvironmentAvailability(taskEnvironmentStatuses),
     [taskEnvironmentStatuses],
   );
-  const localEnvironmentTagId = useMemo(
-    () => findLocalEnvironmentTagId(environmentTags),
-    [environmentTags],
-  );
   const visibleTasks = useMemo(
     () =>
       filterAndSortTasks(
@@ -131,11 +128,9 @@ export function TaskTable({
         sort,
         taskEnvironmentAvailability,
         showEnvironmentMonitor,
-        localEnvironmentTagId,
       ),
     [
       filters,
-      localEnvironmentTagId,
       showEnvironmentMonitor,
       sort,
       taskEnvironmentAvailability,
@@ -186,6 +181,7 @@ export function TaskTable({
                 task={task}
                 tags={tags}
                 environmentTags={environmentTags}
+                environmentAvailability={taskEnvironmentAvailability}
                 sprints={sprints}
                 showGithubInfo={showGithubInfo}
                 showEnvironmentMonitor={showEnvironmentMonitor}
@@ -244,6 +240,7 @@ function ReadonlyTaskRow({
   task,
   tags,
   environmentTags,
+  environmentAvailability,
   sprints,
   showGithubInfo,
   showEnvironmentMonitor,
@@ -257,6 +254,7 @@ function ReadonlyTaskRow({
   task: TaskStatusRow;
   tags: TagOptionRow[];
   environmentTags: TagOptionRow[];
+  environmentAvailability: TaskEnvironmentAvailability;
   sprints: SprintRow[];
   showGithubInfo: boolean;
   showEnvironmentMonitor: boolean;
@@ -310,7 +308,12 @@ function ReadonlyTaskRow({
       </TableCell>
       <TableCell><TagBadge name={task.status} tags={tags} /></TableCell>
       <TableCell>
-        <TaskEnvironmentCell task={task} tags={tags} environmentTags={environmentTags} />
+        <TaskEnvironmentCell
+          task={task}
+          tags={tags}
+          environmentTags={environmentTags}
+          environmentAvailability={environmentAvailability}
+        />
       </TableCell>
       {showEnvironmentMonitor || (onDelete && onEdit) ? (
         <TableCell>
@@ -386,10 +389,12 @@ function TaskEnvironmentCell({
   task,
   tags,
   environmentTags,
+  environmentAvailability,
 }: {
   task: TaskStatusRow;
   tags: TagOptionRow[];
   environmentTags: TagOptionRow[];
+  environmentAvailability: TaskEnvironmentAvailability;
 }) {
   const scope = sanitizeEnvironmentScope(task.environment_scope);
   if (scope === "none") {
@@ -400,15 +405,19 @@ function TaskEnvironmentCell({
     );
   }
 
-  const targetTag = environmentTags.find(
-    (tag) => tag.id === task.scope_environment_tag_id,
+  const notApplicableIds = getNotApplicableEnvironmentTagIds(
+    environmentAvailability,
+    task.id,
   );
+  const notApplicableNames = environmentTags
+    .filter((tag) => notApplicableIds.includes(tag.id))
+    .map((tag) => tag.nome);
   return (
     <div className="flex flex-col items-start gap-1">
       <TagBadge name={task.ambiente} tags={tags} />
-      {scope === "single" ? (
-        <span className={targetTag ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>
-          {targetTag ? `Ambiente único: ${targetTag.nome}` : "Ambiente único sem alvo"}
+      {notApplicableNames.length ? (
+        <span className="text-xs text-muted-foreground">
+          {NOT_APPLICABLE_ENVIRONMENT_LABEL}: {notApplicableNames.join(", ")}
         </span>
       ) : null}
     </div>
@@ -426,14 +435,13 @@ function filterAndSortTasks(
   sort: SortState,
   environmentAvailability: TaskEnvironmentAvailability,
   showEnvironmentMonitor: boolean,
-  localEnvironmentTagId: string | null,
 ) {
   const query = normalizeValue(filters.query);
   const filteredTasks = tasks.filter((task) => {
     const matchesFields = (Object.keys(taskFieldLabels) as FilterableTaskField[]).every((field) => !normalizeValue(filters[field]) || normalizeValue(task[field]).includes(normalizeValue(filters[field])));
     const matchesType = !filters.task_type || sanitizeTaskType(task.task_type) === filters.task_type;
     const matchesScope = !filters.environment_scope || sanitizeEnvironmentScope(task.environment_scope) === filters.environment_scope;
-    const matchesEnvironment = !showEnvironmentMonitor || taskMatchesAvailableEnvironment(task, environmentAvailability, filters.availableEnvironment, localEnvironmentTagId);
+    const matchesEnvironment = !showEnvironmentMonitor || taskMatchesAvailableEnvironment(task, environmentAvailability, filters.availableEnvironment);
     return matchesFields && matchesType && matchesScope && matchesEnvironment && (!query || (Object.keys(taskFieldLabels) as FilterableTaskField[]).some((field) => normalizeValue(task[field]).includes(query)));
   });
 

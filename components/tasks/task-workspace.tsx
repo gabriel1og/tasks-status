@@ -16,17 +16,22 @@ import { TaskTable } from "@/components/tasks/task-table";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { buildDefaultTags } from "@/lib/default-tags";
-import { findLocalEnvironmentTagId } from "@/lib/environment-tracking";
 import { getRequestErrorFeedback } from "@/lib/request-feedback";
 import { sanitizeTaskAreas } from "@/lib/task-areas";
 import { normalizeTaskEnvironmentFields } from "@/lib/task-environment-scope";
+import {
+  buildEnvironmentApplicabilityChanges,
+  buildEnvironmentStatusPayload,
+  buildTaskEnvironmentAvailability,
+  getNotApplicableEnvironmentTagIds,
+  type EnvironmentAvailabilityState,
+} from "@/lib/task-environments";
 import { sanitizeTaskType } from "@/lib/task-types";
 import { sanitizeTaskGithubReferences } from "@/lib/task-github";
 import { supabase } from "@/lib/supabase";
 import type {
   SprintRow,
   TaskArea,
-  TaskEnvironmentStatusInsert,
   TaskEnvironmentStatusRow,
   TagOptionRow,
   TaskStatusInsert,
@@ -62,6 +67,10 @@ export function TaskWorkspace({
   const editingTask = editingTaskId
     ? tasks.find((task) => task.id === editingTaskId)
     : undefined;
+  const environmentAvailability = useMemo(
+    () => buildTaskEnvironmentAvailability(taskEnvironmentStatuses),
+    [taskEnvironmentStatuses],
+  );
 
   const statusTags = useMemo(
     () => tags.filter((tag) => tag.tipo === "status"),
@@ -210,7 +219,10 @@ export function TaskWorkspace({
 
   async function createTask(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const validationError = getTaskFormValidationError(taskForm);
+    const validationError = getTaskFormValidationError(
+      taskForm,
+      environmentTags,
+    );
     setFeedback(validationError);
     if (validationError) {
       return;
@@ -226,7 +238,7 @@ export function TaskWorkspace({
             ambiente: futureTaskInitialEnvironment,
           },
           environmentTags,
-          findLocalEnvironmentTagId(environmentTags),
+          taskForm.not_applicable_environment_tag_ids,
         )
       : taskForm;
     const payload = buildTaskPayload(
@@ -257,6 +269,7 @@ export function TaskWorkspace({
 
     const createdTaskRow = createdTask as TaskStatusRow;
     setTasks((currentTasks) => [createdTaskRow, ...currentTasks]);
+    await syncEnvironmentApplicability(createdTaskRow, createTaskForm);
     if (!isFutureWorkspace) {
       await markCurrentEnvironmentAsAvailable(createdTaskRow);
     }
@@ -270,7 +283,10 @@ export function TaskWorkspace({
       return;
     }
 
-    const validationError = getTaskFormValidationError(editTaskForm);
+    const validationError = getTaskFormValidationError(
+      editTaskForm,
+      environmentTags,
+    );
     setFeedback(validationError);
     if (validationError) {
       return;
@@ -312,11 +328,56 @@ export function TaskWorkspace({
         task.id === editingTaskId ? updatedTaskRow : task,
       ),
     );
+    await syncEnvironmentApplicability(updatedTaskRow, editTaskForm);
     if (!isFutureWorkspace) {
       await removeStatusesFromDetachedAreas(previousTask, updatedTaskRow);
       await markCurrentEnvironmentAsAvailable(updatedTaskRow);
     }
     cancelTaskEdit();
+  }
+
+  /**
+   * Grava como "não se aplica" somente os ambientes desmarcados no formulário.
+   * Com o escopo "Não se aplica", as marcações existentes são preservadas.
+   */
+  async function syncEnvironmentApplicability(
+    task: TaskStatusRow,
+    form: TaskFormState,
+  ) {
+    if (task.environment_scope === "none") {
+      return;
+    }
+
+    const changes = buildEnvironmentApplicabilityChanges(
+      user.id,
+      task.id,
+      environmentTags,
+      environmentAvailability,
+      form.not_applicable_environment_tag_ids,
+    );
+    if (!changes.length) {
+      return;
+    }
+
+    const { data: savedStatuses, error } = await supabase
+      .from("task_environment_statuses")
+      .upsert(changes, { onConflict: "task_id,environment_tag_id" })
+      .select("*");
+
+    if (error) {
+      setFeedback(
+        getRequestErrorFeedback(
+          "sync_task_environment_applicability",
+          error,
+          "A tarefa foi salva, mas não foi possível atualizar os ambientes que se aplicam.",
+        ),
+      );
+      return;
+    }
+
+    ((savedStatuses ?? []) as TaskEnvironmentStatusRow[]).forEach(
+      upsertTaskEnvironmentStatus,
+    );
   }
 
   async function removeStatusesFromDetachedAreas(
@@ -377,16 +438,16 @@ export function TaskWorkspace({
   async function toggleTaskEnvironment(
     task: TaskStatusRow,
     environmentTag: TagOptionRow,
-    available: boolean,
+    state: EnvironmentAvailabilityState,
   ) {
     setFeedback("");
 
-    const payload: TaskEnvironmentStatusInsert = {
-      user_id: user.id,
-      task_id: task.id,
-      environment_tag_id: environmentTag.id,
-      available,
-    };
+    const payload = buildEnvironmentStatusPayload(
+      user.id,
+      task.id,
+      environmentTag.id,
+      state,
+    );
     const { data: updatedEnvironmentStatus, error } = await supabase
       .from("task_environment_statuses")
       .upsert(payload, { onConflict: "task_id,environment_tag_id" })
@@ -558,7 +619,13 @@ export function TaskWorkspace({
   function startTaskEdit(task: TaskStatusRow) {
     setFeedback("");
     setEditingTaskId(task.id);
-    setEditTaskForm(getTaskFormState(task, sprints));
+    setEditTaskForm(
+      getTaskFormState(
+        task,
+        sprints,
+        getNotApplicableEnvironmentTagIds(environmentAvailability, task.id),
+      ),
+    );
   }
 
   function closeEditTaskModal() {
@@ -583,7 +650,7 @@ export function TaskWorkspace({
       return;
     }
 
-    await toggleTaskEnvironment(task, currentEnvironment, true);
+    await toggleTaskEnvironment(task, currentEnvironment, "available");
   }
 
   function upsertTaskEnvironmentStatus(status: TaskEnvironmentStatusRow) {
@@ -614,9 +681,12 @@ function buildTaskPayload(
   const environmentFields = normalizeTaskEnvironmentFields(
     form,
     environmentTags,
-    findLocalEnvironmentTagId(environmentTags),
+    form.not_applicable_environment_tag_ids,
   );
   const hasEnvironment = environmentFields.environment_scope !== "none";
+  const firstApplicableEnvironment = environmentTags.find(
+    (tag) => !form.not_applicable_environment_tag_ids.includes(tag.id),
+  );
 
   return {
     user_id: userId,
@@ -632,10 +702,9 @@ function buildTaskPayload(
     status: form.status || statusTags[0]?.nome || "",
     // Sem ambiente aplicável, o texto fica vazio em vez de herdar a primeira tag.
     ambiente: hasEnvironment
-      ? environmentFields.ambiente || environmentTags[0]?.nome || ""
+      ? environmentFields.ambiente || firstApplicableEnvironment?.nome || ""
       : "",
     task_type: sanitizeTaskType(form.task_type),
     environment_scope: environmentFields.environment_scope,
-    scope_environment_tag_id: environmentFields.scope_environment_tag_id,
   };
 }

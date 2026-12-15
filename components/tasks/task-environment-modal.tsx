@@ -1,15 +1,18 @@
 "use client";
 
-import { Check, MinusCircle, X } from "lucide-react";
+import { MinusCircle, X } from "lucide-react";
 
+import { EnvironmentStateControl } from "@/components/tasks/environment-state-control";
 import { Button } from "@/components/ui/button";
-import { findLocalEnvironmentTagId } from "@/lib/environment-tracking";
 import {
-  isEnvironmentTagInTaskScope,
   sanitizeEnvironmentScope,
   TASK_ENVIRONMENT_SCOPE_LABELS,
 } from "@/lib/task-environment-scope";
-import { getEnvironmentAvailability } from "@/lib/task-environments";
+import {
+  getEnvironmentAvailability,
+  getEnvironmentState,
+  type EnvironmentAvailabilityState,
+} from "@/lib/task-environments";
 import type {
   TagOptionRow,
   TaskStatusRow,
@@ -24,7 +27,7 @@ type TaskEnvironmentModalProps = {
   onToggleEnvironment?: (
     task: TaskStatusRow,
     environmentTag: TagOptionRow,
-    available: boolean,
+    state: EnvironmentAvailabilityState,
   ) => void;
 };
 
@@ -36,16 +39,12 @@ export function TaskEnvironmentModal({
   onToggleEnvironment,
 }: TaskEnvironmentModalProps) {
   const scope = sanitizeEnvironmentScope(task.environment_scope);
-  const localEnvironmentTagId = findLocalEnvironmentTagId(environmentTags);
-  const targetTag = environmentTags.find(
-    (tag) => tag.id === task.scope_environment_tag_id,
-  );
-  // Marcações feitas antes de mudar o escopo são mantidas, mas ignoradas.
-  const hasIgnoredMarks = environmentTags.some(
-    (tag) =>
-      !isEnvironmentTagInTaskScope(task, tag.id, localEnvironmentTagId) &&
+  // Marcações feitas antes de mudar o escopo para "Não se aplica" são mantidas, mas ignoradas.
+  const hasIgnoredMarks =
+    scope === "none" &&
+    environmentTags.some((tag) =>
       getEnvironmentAvailability(environmentAvailability, task.id, tag.id),
-  );
+    );
 
   return (
     <div
@@ -67,9 +66,6 @@ export function TaskEnvironmentModal({
             <p className="text-sm text-muted-foreground">{task.nome}</p>
             <p className="text-xs text-muted-foreground">
               Escopo: {TASK_ENVIRONMENT_SCOPE_LABELS[scope]}
-              {scope === "single"
-                ? ` · ${targetTag ? targetTag.nome : "alvo não definido"}`
-                : ""}
             </p>
           </div>
           <Button
@@ -88,14 +84,9 @@ export function TaskEnvironmentModal({
             Esta tarefa não usa ambientes e fica fora do rastreamento.
           </p>
         ) : null}
-        {scope === "single" && !targetTag ? (
-          <p className="mb-4 text-sm text-destructive">
-            Defina o ambiente alvo ao editar a tarefa.
-          </p>
-        ) : null}
         {hasIgnoredMarks ? (
           <p className="mb-4 text-xs text-muted-foreground">
-            Há marcações anteriores fora do escopo. Elas são mantidas, mas
+            Há marcações anteriores à mudança de escopo. Elas são mantidas, mas
             ignoradas no rastreamento.
           </p>
         ) : null}
@@ -107,16 +98,12 @@ export function TaskEnvironmentModal({
                 key={tag.id}
                 task={task}
                 environmentTag={tag}
-                available={getEnvironmentAvailability(
+                state={getEnvironmentState(
                   environmentAvailability,
                   task.id,
                   tag.id,
                 )}
-                inScope={isEnvironmentTagInTaskScope(
-                  task,
-                  tag.id,
-                  localEnvironmentTagId,
-                )}
+                isTracked={scope !== "none"}
                 onToggleEnvironment={onToggleEnvironment}
               />
             ))
@@ -134,29 +121,23 @@ export function TaskEnvironmentModal({
 function EnvironmentStatusRow({
   task,
   environmentTag,
-  available,
-  inScope,
+  state,
+  isTracked,
   onToggleEnvironment,
 }: {
   task: TaskStatusRow;
   environmentTag: TagOptionRow;
-  available: boolean;
-  inScope: boolean;
-  onToggleEnvironment?: (
-    task: TaskStatusRow,
-    environmentTag: TagOptionRow,
-    available: boolean,
-  ) => void;
+  state: EnvironmentAvailabilityState;
+  isTracked: boolean;
+  onToggleEnvironment?: TaskEnvironmentModalProps["onToggleEnvironment"];
 }) {
-  const Icon = available ? Check : X;
-
-  if (!inScope) {
+  if (!isTracked) {
     return (
       <div className="flex items-center justify-between gap-4 px-4 py-3 text-muted-foreground">
         <span className="text-sm font-medium">{environmentTag.nome}</span>
         <span className="inline-flex items-center gap-2 px-4 text-sm">
           <MinusCircle className="h-4 w-4" />
-          Fora do escopo
+          Não se aplica
         </span>
       </div>
     );
@@ -165,16 +146,16 @@ function EnvironmentStatusRow({
   return (
     <div className="flex items-center justify-between gap-4 px-4 py-3">
       <span className="text-sm font-medium">{environmentTag.nome}</span>
-      <Button
-        type="button"
-        variant="ghost"
-        className={available ? "text-emerald-600" : "text-destructive"}
-        disabled={!onToggleEnvironment}
-        onClick={() => onToggleEnvironment?.(task, environmentTag, !available)}
-      >
-        <Icon className="h-4 w-4" />
-        {available ? "Disponível" : "Indisponível"}
-      </Button>
+      <EnvironmentStateControl
+        state={state}
+        environmentLabel={environmentTag.nome}
+        taskName={task.nome}
+        onChange={
+          onToggleEnvironment
+            ? (nextState) => onToggleEnvironment(task, environmentTag, nextState)
+            : undefined
+        }
+      />
     </div>
   );
 }

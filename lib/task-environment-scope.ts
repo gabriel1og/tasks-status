@@ -6,7 +6,6 @@ import type {
 
 export const TASK_ENVIRONMENT_SCOPES: TaskEnvironmentScope[] = [
   "pipeline",
-  "single",
   "none",
 ];
 
@@ -16,25 +15,22 @@ export const TASK_ENVIRONMENT_SCOPE_LABELS: Record<
   TaskEnvironmentScope,
   string
 > = {
-  pipeline: "Fluxo completo",
-  single: "Ambiente único",
+  pipeline: "Ambientes rastreados",
   none: "Não se aplica",
 };
 
 /** Rótulo exibido no lugar do ambiente quando a tarefa não usa ambientes. */
 export const NOT_APPLICABLE_ENVIRONMENT_LABEL = "Não se aplica";
 
-type ScopedTask = Pick<
-  TaskStatusRow,
-  "environment_scope" | "scope_environment_tag_id"
->;
-
 export type TaskEnvironmentFields = Pick<
   TaskStatusRow,
-  "environment_scope" | "scope_environment_tag_id" | "ambiente"
+  "environment_scope" | "ambiente"
 >;
 
-/** Normaliza o escopo persistido. Exemplo: sanitizeEnvironmentScope(undefined) retorna "pipeline". */
+/**
+ * Normaliza o escopo persistido. Valores antigos, como "single", voltam ao padrão.
+ * Exemplo: sanitizeEnvironmentScope(undefined) retorna "pipeline".
+ */
 export function sanitizeEnvironmentScope(value: unknown): TaskEnvironmentScope {
   return TASK_ENVIRONMENT_SCOPES.includes(value as TaskEnvironmentScope)
     ? (value as TaskEnvironmentScope)
@@ -48,83 +44,36 @@ export function isEnvironmentTrackedTask(
   return sanitizeEnvironmentScope(task.environment_scope) !== "none";
 }
 
-/** Indica um ambiente único sem alvo, por exemplo após a exclusão da tag. */
-export function hasIncompleteEnvironmentScope(task: ScopedTask): boolean {
-  return (
-    sanitizeEnvironmentScope(task.environment_scope) === "single" &&
-    !task.scope_environment_tag_id
-  );
-}
-
 /**
- * Indica se uma tag de ambiente pertence ao escopo da tarefa.
- * No ambiente único, o Local (tag "Sem Ambiente") continua válido.
- * Exemplo: isEnvironmentTagInTaskScope(task, tag.id, localTag?.id ?? null).
- */
-export function isEnvironmentTagInTaskScope(
-  task: ScopedTask,
-  environmentTagId: string,
-  localEnvironmentTagId: string | null,
-): boolean {
-  const scope = sanitizeEnvironmentScope(task.environment_scope);
-
-  if (scope === "none") {
-    return false;
-  }
-  if (scope === "pipeline") {
-    return true;
-  }
-
-  return (
-    environmentTagId === task.scope_environment_tag_id ||
-    (Boolean(localEnvironmentTagId) &&
-      environmentTagId === localEnvironmentTagId)
-  );
-}
-
-/**
- * Ajusta alvo e ambiente atual conforme o escopo antes de salvar.
- * Exemplo: normalizeTaskEnvironmentFields(form, environmentTags, localTag?.id ?? null).
+ * Ajusta o ambiente atual conforme o escopo e os ambientes que não se aplicam.
+ * Exemplo: normalizeTaskEnvironmentFields(form, environmentTags, ["environment-prod"]).
  */
 export function normalizeTaskEnvironmentFields<
   Fields extends TaskEnvironmentFields,
 >(
   fields: Fields,
   environmentTags: TagOptionRow[],
-  localEnvironmentTagId: string | null,
+  notApplicableEnvironmentTagIds: string[] = [],
 ): Fields {
   const scope = sanitizeEnvironmentScope(fields.environment_scope);
 
   if (scope === "none") {
-    return {
-      ...fields,
-      environment_scope: scope,
-      scope_environment_tag_id: null,
-      ambiente: "",
-    };
-  }
-  if (scope === "pipeline") {
-    return {
-      ...fields,
-      environment_scope: scope,
-      scope_environment_tag_id: null,
-    };
+    return { ...fields, environment_scope: scope, ambiente: "" };
   }
 
-  const allowedTags = environmentTags.filter((tag) =>
-    isEnvironmentTagInTaskScope(fields, tag.id, localEnvironmentTagId),
+  const applicableTags = environmentTags.filter(
+    (tag) => !notApplicableEnvironmentTagIds.includes(tag.id),
   );
-  const currentIsAllowed = allowedTags.some(
-    (tag) => tag.nome === fields.ambiente,
-  );
-  const fallbackTag =
-    allowedTags.find((tag) => tag.id === localEnvironmentTagId) ??
-    allowedTags[0];
+  const currentIsApplicable =
+    !fields.ambiente ||
+    applicableTags.some((tag) => tag.nome === fields.ambiente);
 
   return {
     ...fields,
     environment_scope: scope,
-    ambiente: currentIsAllowed ? fields.ambiente : (fallbackTag?.nome ?? ""),
+    ambiente: currentIsApplicable
+      ? fields.ambiente
+      : (applicableTags[0]?.nome ?? ""),
   };
 }
 

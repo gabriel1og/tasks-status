@@ -6,10 +6,10 @@ import {
   CircleAlert,
   Info,
   MinusCircle,
-  XCircle,
 } from "lucide-react";
 
 import { TaskInfoModal } from "@/components/environments/task-info-modal";
+import { EnvironmentStateControl } from "@/components/tasks/environment-state-control";
 import { selectInputClassName } from "@/components/tasks/task-form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,7 +25,6 @@ import {
 import { Tooltip } from "@/components/ui/tooltip";
 import {
   analyzeTaskEnvironmentConsistency,
-  isTrackedColumnInTaskScope,
   summarizeEnvironmentConsistency,
   type EnvironmentConsistencyReport,
   type EnvironmentConsistencyStatus,
@@ -36,7 +35,11 @@ import {
   TASK_ENVIRONMENT_SCOPE_LABELS,
 } from "@/lib/task-environment-scope";
 import { sanitizeTaskType, TASK_TYPE_LABELS } from "@/lib/task-types";
-import { getEnvironmentAvailability } from "@/lib/task-environments";
+import {
+  getEnvironmentState,
+  getNotApplicableEnvironmentTagIds,
+  type EnvironmentAvailabilityState,
+} from "@/lib/task-environments";
 import type { TaskEnvironmentAvailability } from "@/lib/task-environments";
 import type { TagOptionRow, TaskStatusRow } from "@/types/database";
 
@@ -49,7 +52,7 @@ type EnvironmentTrackingTableProps = {
   onToggleEnvironment: (
     task: TaskStatusRow,
     column: TrackedEnvironmentColumn,
-    available: boolean,
+    state: EnvironmentAvailabilityState,
   ) => void;
 };
 
@@ -125,11 +128,11 @@ export function EnvironmentTrackingTable({
           <div className="space-y-2">
             <CardTitle className="text-left">Rastreamento por ambiente</CardTitle>
             <p className="max-w-3xl text-sm text-muted-foreground">
-              No fluxo completo, a compatibilidade considera a sequência
-              Desenvolvimento → Homologação → Produção. No ambiente único, só
-              valem o Local e o ambiente alvo. Em todos os casos, o ambiente
-              atual precisa estar marcado como disponível. Tarefas sem ambiente
-              aplicável ficam fora da análise.
+              A compatibilidade considera a sequência Desenvolvimento →
+              Homologação → Produção, pulando os ambientes marcados como
+              &quot;Não se aplica&quot; na tarefa. O ambiente atual precisa
+              estar marcado como disponível. Tarefas sem ambiente aplicável
+              ficam fora da análise.
             </p>
           </div>
           <div className="flex w-full flex-col gap-3 sm:flex-row md:w-auto">
@@ -175,6 +178,7 @@ export function EnvironmentTrackingTable({
         <TaskInfoModal
           task={selectedTask}
           tags={tags}
+          availability={availability}
           onClose={() => setSelectedTask(null)}
         />
       ) : null}
@@ -267,16 +271,16 @@ function EnvironmentMatrix({
           <TableRow key={task.id}>
             <TableCell className="font-medium">
               {task.nome}
-              <TaskScopeHint task={task} columns={columns} />
+              <TaskScopeHint
+                task={task}
+                columns={columns}
+                availability={availability}
+              />
             </TableCell>
             {columns.map((column) => {
-              const available = column.tag
-                ? getEnvironmentAvailability(
-                    availability,
-                    task.id,
-                    column.tag.id,
-                  )
-                : false;
+              const state = column.tag
+                ? getEnvironmentState(availability, task.id, column.tag.id)
+                : "unavailable";
               const statusKey = column.tag
                 ? `${task.id}:${column.tag.id}`
                 : `${task.id}:${column.key}`;
@@ -286,8 +290,8 @@ function EnvironmentMatrix({
                   <EnvironmentStatusButton
                     task={task}
                     column={column}
-                    available={available}
-                    inScope={isTrackedColumnInTaskScope(task, column, columns)}
+                    state={state}
+                    isTracked={sanitizeEnvironmentScope(task.environment_scope) !== "none"}
                     isSaving={savingStatusKeys.includes(statusKey)}
                     onToggleEnvironment={onToggleEnvironment}
                   />
@@ -317,26 +321,31 @@ function EnvironmentMatrix({
   );
 }
 
-/** Tipo (quando não é Desenvolvimento) e escopo diferente do fluxo completo. */
+/** Tipo (quando não é Desenvolvimento), escopo "Não se aplica" e ambientes que não se aplicam. */
 function TaskScopeHint({
   task,
   columns,
+  availability,
 }: {
   task: TaskStatusRow;
   columns: TrackedEnvironmentColumn[];
+  availability: TaskEnvironmentAvailability;
 }) {
   const taskType = sanitizeTaskType(task.task_type);
   const scope = sanitizeEnvironmentScope(task.environment_scope);
-  const targetColumn = columns.find(
-    (column) =>
-      column.tag && column.tag.id === task.scope_environment_tag_id,
+  const notApplicableIds = getNotApplicableEnvironmentTagIds(
+    availability,
+    task.id,
   );
+  const notApplicableLabels = columns
+    .filter((column) => column.tag && notApplicableIds.includes(column.tag.id))
+    .map((column) => column.label);
   const hints = [
     taskType !== "development" ? TASK_TYPE_LABELS[taskType] : "",
-    scope === "single"
-      ? `${TASK_ENVIRONMENT_SCOPE_LABELS.single}: ${targetColumn?.label ?? "sem alvo"}`
-      : scope === "none"
-        ? TASK_ENVIRONMENT_SCOPE_LABELS.none
+    scope === "none"
+      ? TASK_ENVIRONMENT_SCOPE_LABELS.none
+      : notApplicableLabels.length
+        ? `Não se aplica: ${notApplicableLabels.join(", ")}`
         : "",
   ].filter(Boolean);
 
@@ -352,15 +361,15 @@ function TaskScopeHint({
 function EnvironmentStatusButton({
   task,
   column,
-  available,
-  inScope,
+  state,
+  isTracked,
   isSaving,
   onToggleEnvironment,
 }: {
   task: TaskStatusRow;
   column: TrackedEnvironmentColumn;
-  available: boolean;
-  inScope: boolean;
+  state: EnvironmentAvailabilityState;
+  isTracked: boolean;
   isSaving: boolean;
   onToggleEnvironment: EnvironmentTrackingTableProps["onToggleEnvironment"];
 }) {
@@ -372,58 +381,46 @@ function EnvironmentStatusButton({
       </span>
     );
   }
-  if (!inScope && available) {
-    // Marcação antiga fora do escopo: permite desmarcar para corrigir a análise.
+  if (!isTracked && state === "available") {
+    // Marcação anterior à mudança de escopo: permite desmarcar para limpar a matriz.
     return (
-      <Tooltip content="Marcado fora do escopo. Clique para desmarcar.">
+      <Tooltip content="Marcado antes de a tarefa deixar de usar ambientes. Clique para desmarcar.">
         <Button
           type="button"
           variant="ghost"
           size="sm"
           className="text-amber-700 hover:text-amber-800 dark:text-amber-300"
           disabled={isSaving}
-          aria-label={`${column.label} de ${task.nome}: marcado fora do escopo, desmarcar`}
-          onClick={() => onToggleEnvironment(task, column, false)}
+          aria-label={`${column.label} de ${task.nome}: marcado sem ambiente aplicável, desmarcar`}
+          onClick={() => onToggleEnvironment(task, column, "unavailable")}
         >
           <CircleAlert className="h-4 w-4" />
-          {isSaving ? "Salvando..." : "Fora do escopo"}
+          {isSaving ? "Salvando..." : "Marcação ignorada"}
         </Button>
       </Tooltip>
     );
   }
-  if (!inScope) {
+  if (!isTracked) {
     return (
-      <Tooltip content="Fora do escopo da tarefa">
+      <Tooltip content="A tarefa não usa ambientes">
         <span className="inline-flex items-center text-sm text-muted-foreground">
           <span aria-hidden="true">—</span>
           <span className="sr-only">
-            {column.label} fora do escopo de {task.nome}
+            {column.label} não se aplica a {task.nome}
           </span>
         </span>
       </Tooltip>
     );
   }
 
-  const StatusIcon = available ? CheckCircle2 : XCircle;
-
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      className={
-        available
-          ? "text-emerald-600 hover:text-emerald-700 dark:text-emerald-400"
-          : "text-destructive hover:text-destructive"
-      }
-      disabled={isSaving}
-      aria-pressed={available}
-      aria-label={`${column.label} de ${task.nome}: ${available ? "disponível" : "indisponível"}`}
-      onClick={() => onToggleEnvironment(task, column, !available)}
-    >
-      <StatusIcon className="h-4 w-4" />
-      {isSaving ? "Salvando..." : available ? "Disponível" : "Indisponível"}
-    </Button>
+    <EnvironmentStateControl
+      state={state}
+      environmentLabel={column.label}
+      taskName={task.nome}
+      isSaving={isSaving}
+      onChange={(nextState) => onToggleEnvironment(task, column, nextState)}
+    />
   );
 }
 
