@@ -6,6 +6,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   Eye,
+  MinusCircle,
   Pencil,
   Trash2,
 } from "lucide-react";
@@ -162,7 +163,7 @@ export function TaskTable({
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Nome</TableHead>
+            <TableHead className="min-w-48">Nome</TableHead>
             <TableHead>Azure</TableHead>
             <TableHead>LiveOps</TableHead>
             {showGithubInfo ? <TableHead>GitHub</TableHead> : null}
@@ -170,7 +171,7 @@ export function TaskTable({
             <SortableTableHead field="sprint" sort={sort} onSort={toggleSort} />
             <SortableTableHead field="status" sort={sort} onSort={toggleSort} />
             <SortableTableHead field="ambiente" sort={sort} onSort={toggleSort} />
-            {canShowActions ? <TableHead className="w-44">Ações</TableHead> : null}
+            {canShowActions ? <TableHead className="w-px whitespace-nowrap">Ações</TableHead> : null}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -267,7 +268,7 @@ function ReadonlyTaskRow({
 }) {
   return (
     <TableRow>
-      <TableCell className="font-medium">
+      <TableCell className="min-w-48 font-medium">
         {task.nome}
         <TaskTypeLabel task={task} />
       </TableCell>
@@ -316,8 +317,8 @@ function ReadonlyTaskRow({
         />
       </TableCell>
       {showEnvironmentMonitor || (onDelete && onEdit) ? (
-        <TableCell>
-          <div className="flex flex-wrap items-center gap-1">
+        <TableCell className="w-px">
+          <div className="flex flex-nowrap items-center gap-1">
             {showEnvironmentMonitor ? (
               <EnvironmentStatusAction task={task} onClick={onShowEnvironments} />
             ) : null}
@@ -412,13 +413,21 @@ function TaskEnvironmentCell({
   const notApplicableNames = environmentTags
     .filter((tag) => notApplicableIds.includes(tag.id))
     .map((tag) => tag.nome);
+  const notApplicableDescription = `${NOT_APPLICABLE_ENVIRONMENT_LABEL}: ${notApplicableNames.join(", ")}`;
   return (
-    <div className="flex flex-col items-start gap-1">
+    <div className="flex items-center gap-1.5">
       <TagBadge name={task.ambiente} tags={tags} />
       {notApplicableNames.length ? (
-        <span className="text-xs text-muted-foreground">
-          {NOT_APPLICABLE_ENVIRONMENT_LABEL}: {notApplicableNames.join(", ")}
-        </span>
+        <Tooltip content={notApplicableDescription}>
+          <span
+            role="img"
+            tabIndex={0}
+            aria-label={notApplicableDescription}
+            className="inline-flex rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <MinusCircle className="h-4 w-4" aria-hidden="true" />
+          </span>
+        </Tooltip>
       ) : null}
     </div>
   );
