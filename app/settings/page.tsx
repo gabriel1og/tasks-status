@@ -181,6 +181,12 @@ function SettingsPanel({ user }: { user: User }) {
   }
 
   async function deleteTag(tagId: string) {
+    setFeedback("");
+    const tag = tags.find((currentTag) => currentTag.id === tagId);
+    if (tag?.tipo === "ambiente" && !(await confirmTargetEnvironmentRemoval(tag))) {
+      return;
+    }
+
     const { error } = await supabase
       .from("tag_options")
       .delete()
@@ -298,6 +304,40 @@ function SettingsPanel({ user }: { user: User }) {
       </Card>
     </div>
   );
+
+  /**
+   * Tarefas de ambiente único que usam a tag como alvo ficam sem alvo
+   * (FK com ON DELETE SET NULL). Pede confirmação antes de remover.
+   */
+  async function confirmTargetEnvironmentRemoval(tag: TagOptionRow) {
+    const { count, error } = await supabase
+      .from("task_statuses")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id)
+      .eq("scope_environment_tag_id", tag.id);
+
+    if (error) {
+      setFeedback(
+        getRequestErrorFeedback(
+          "count_tasks_targeting_environment_tag",
+          error,
+          "Não foi possível verificar as tarefas que usam este ambiente como alvo.",
+        ),
+      );
+      return false;
+    }
+    if (!count) {
+      return true;
+    }
+
+    const taskLabel =
+      count === 1
+        ? "1 tarefa de ambiente único usa"
+        : `${count} tarefas de ambiente único usam`;
+    return window.confirm(
+      `${taskLabel} "${tag.nome}" como alvo. Ao remover a tag, elas ficarão sem ambiente alvo até serem editadas. Deseja continuar?`,
+    );
+  }
 
   async function updateTasksWithRenamedTag(originalTag?: TagOptionRow) {
     if (!originalTag || originalTag.tipo !== editTagForm.tipo) {
