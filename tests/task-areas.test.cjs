@@ -110,3 +110,47 @@ test("summarizes only tasks that compare both areas", () => {
     },
   );
 });
+
+test("does not compare areas in environments that do not apply", () => {
+  const { getTaskAreaComparison, summarizeTaskAreaComparisons } =
+    loadTypeScript("lib/task-areas.ts");
+  const trackedTask = {
+    id: "task-1",
+    areas: ["frontend", "backend"],
+    environment_scope: "pipeline",
+  };
+  const documentationTask = {
+    id: "task-2",
+    areas: ["frontend", "backend"],
+    environment_scope: "none",
+  };
+  const availability = { "task-1": { hom: "not_applicable" } };
+
+  assert.deepEqual(getTaskAreaComparison(trackedTask, [], "hom", availability), {
+    status: "out_of_scope",
+    label: "Não se aplica",
+  });
+  assert.equal(
+    getTaskAreaComparison(trackedTask, [], "prod", availability).status,
+    "incomplete",
+  );
+  assert.equal(
+    getTaskAreaComparison(documentationTask, [], "dev", availability).status,
+    "out_of_scope",
+  );
+  assert.deepEqual(
+    summarizeTaskAreaComparisons(
+      [trackedTask, documentationTask],
+      [],
+      "hom",
+      availability,
+    ),
+    {
+      aligned: 0,
+      frontend_ahead: 0,
+      backend_ahead: 0,
+      blocked: 0,
+      incomplete: 0,
+    },
+  );
+});

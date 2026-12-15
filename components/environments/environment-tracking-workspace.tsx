@@ -11,7 +11,11 @@ import {
   resolveTrackedEnvironmentColumns,
   type TrackedEnvironmentColumn,
 } from "@/lib/environment-tracking";
-import { buildTaskEnvironmentAvailability } from "@/lib/task-environments";
+import {
+  buildEnvironmentStatusPayload,
+  buildTaskEnvironmentAvailability,
+  type EnvironmentAvailabilityState,
+} from "@/lib/task-environments";
 import { getRequestErrorFeedback } from "@/lib/request-feedback";
 import { supabase } from "@/lib/supabase";
 import type {
@@ -20,7 +24,6 @@ import type {
   TaskEnvironmentAreaStatus,
   TaskEnvironmentAreaStatusInsert,
   TaskEnvironmentAreaStatusRow,
-  TaskEnvironmentStatusInsert,
   TaskEnvironmentStatusRow,
   TaskStatusRow,
 } from "@/types/database";
@@ -228,7 +231,7 @@ export function EnvironmentTrackingWorkspace({ user }: { user: User }) {
   async function toggleEnvironment(
     task: TaskStatusRow,
     column: TrackedEnvironmentColumn,
-    available: boolean,
+    state: EnvironmentAvailabilityState,
   ) {
     if (!column.tag) {
       return;
@@ -238,12 +241,12 @@ export function EnvironmentTrackingWorkspace({ user }: { user: User }) {
     setFeedback("");
     setSavingStatusKeys((currentKeys) => [...currentKeys, statusKey]);
 
-    const payload: TaskEnvironmentStatusInsert = {
-      user_id: user.id,
-      task_id: task.id,
-      environment_tag_id: column.tag.id,
-      available,
-    };
+    const payload = buildEnvironmentStatusPayload(
+      user.id,
+      task.id,
+      column.tag.id,
+      state,
+    );
     const { data: savedStatus, error } = await supabase
       .from("task_environment_statuses")
       .upsert(payload, { onConflict: "task_id,environment_tag_id" })
@@ -434,6 +437,7 @@ export function EnvironmentTrackingWorkspace({ user }: { user: User }) {
         <AreaEnvironmentTrackingTable
           tasks={tasks}
           columns={columns}
+          availability={availability}
           areaStatuses={areaStatuses}
           savingStatusKeys={savingAreaStatusKeys}
           onStatusChange={changeAreaStatus}

@@ -5,9 +5,11 @@ import { Plus } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 
 import {
-  CreateTaskModal,
+  TaskFormModal,
   emptyTaskForm,
   getTaskFormState,
+  getTaskFormValidationError,
+  updateTaskForm,
   type TaskFormState,
 } from "@/components/tasks/task-form";
 import { TaskTable } from "@/components/tasks/task-table";
@@ -16,12 +18,20 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { buildDefaultTags } from "@/lib/default-tags";
 import { getRequestErrorFeedback } from "@/lib/request-feedback";
 import { sanitizeTaskAreas } from "@/lib/task-areas";
+import { normalizeTaskEnvironmentFields } from "@/lib/task-environment-scope";
+import {
+  buildEnvironmentApplicabilityChanges,
+  buildEnvironmentStatusPayload,
+  buildTaskEnvironmentAvailability,
+  getNotApplicableEnvironmentTagIds,
+  type EnvironmentAvailabilityState,
+} from "@/lib/task-environments";
+import { sanitizeTaskType } from "@/lib/task-types";
 import { sanitizeTaskGithubReferences } from "@/lib/task-github";
 import { supabase } from "@/lib/supabase";
 import type {
   SprintRow,
   TaskArea,
-  TaskEnvironmentStatusInsert,
   TaskEnvironmentStatusRow,
   TagOptionRow,
   TaskStatusInsert,
@@ -54,6 +64,13 @@ export function TaskWorkspace({
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const isFutureWorkspace = mode === "future";
+  const editingTask = editingTaskId
+    ? tasks.find((task) => task.id === editingTaskId)
+    : undefined;
+  const environmentAvailability = useMemo(
+    () => buildTaskEnvironmentAvailability(taskEnvironmentStatuses),
+    [taskEnvironmentStatuses],
+  );
 
   const statusTags = useMemo(
     () => tags.filter((tag) => tag.tipo === "status"),
@@ -202,15 +219,27 @@ export function TaskWorkspace({
 
   async function createTask(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setFeedback("");
+    const validationError = getTaskFormValidationError(
+      taskForm,
+      environmentTags,
+    );
+    setFeedback(validationError);
+    if (validationError) {
+      return;
+    }
     setIsSaving(true);
 
+    // Tarefas futuras partem do Local, exceto quando o escopo dispensa ambiente.
     const createTaskForm = isFutureWorkspace
-      ? {
-          ...taskForm,
-          status: futureTaskInitialStatus,
-          ambiente: futureTaskInitialEnvironment,
-        }
+      ? normalizeTaskEnvironmentFields(
+          {
+            ...taskForm,
+            status: futureTaskInitialStatus,
+            ambiente: futureTaskInitialEnvironment,
+          },
+          environmentTags,
+          taskForm.not_applicable_environment_tag_ids,
+        )
       : taskForm;
     const payload = buildTaskPayload(
       user.id,
@@ -240,6 +269,7 @@ export function TaskWorkspace({
 
     const createdTaskRow = createdTask as TaskStatusRow;
     setTasks((currentTasks) => [createdTaskRow, ...currentTasks]);
+    await syncEnvironmentApplicability(createdTaskRow, createTaskForm);
     if (!isFutureWorkspace) {
       await markCurrentEnvironmentAsAvailable(createdTaskRow);
     }
@@ -247,12 +277,20 @@ export function TaskWorkspace({
     setIsCreateModalOpen(false);
   }
 
-  async function updateTask() {
+  async function updateTask(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     if (!editingTaskId) {
       return;
     }
 
-    setFeedback("");
+    const validationError = getTaskFormValidationError(
+      editTaskForm,
+      environmentTags,
+    );
+    setFeedback(validationError);
+    if (validationError) {
+      return;
+    }
     setIsSaving(true);
     const previousTask = tasks.find((task) => task.id === editingTaskId);
     const payload = buildTaskPayload(
@@ -290,11 +328,56 @@ export function TaskWorkspace({
         task.id === editingTaskId ? updatedTaskRow : task,
       ),
     );
+    await syncEnvironmentApplicability(updatedTaskRow, editTaskForm);
     if (!isFutureWorkspace) {
       await removeStatusesFromDetachedAreas(previousTask, updatedTaskRow);
       await markCurrentEnvironmentAsAvailable(updatedTaskRow);
     }
     cancelTaskEdit();
+  }
+
+  /**
+   * Grava como "não se aplica" somente os ambientes desmarcados no formulário.
+   * Com o escopo "Não se aplica", as marcações existentes são preservadas.
+   */
+  async function syncEnvironmentApplicability(
+    task: TaskStatusRow,
+    form: TaskFormState,
+  ) {
+    if (task.environment_scope === "none") {
+      return;
+    }
+
+    const changes = buildEnvironmentApplicabilityChanges(
+      user.id,
+      task.id,
+      environmentTags,
+      environmentAvailability,
+      form.not_applicable_environment_tag_ids,
+    );
+    if (!changes.length) {
+      return;
+    }
+
+    const { data: savedStatuses, error } = await supabase
+      .from("task_environment_statuses")
+      .upsert(changes, { onConflict: "task_id,environment_tag_id" })
+      .select("*");
+
+    if (error) {
+      setFeedback(
+        getRequestErrorFeedback(
+          "sync_task_environment_applicability",
+          error,
+          "A tarefa foi salva, mas não foi possível atualizar os ambientes que se aplicam.",
+        ),
+      );
+      return;
+    }
+
+    ((savedStatuses ?? []) as TaskEnvironmentStatusRow[]).forEach(
+      upsertTaskEnvironmentStatus,
+    );
   }
 
   async function removeStatusesFromDetachedAreas(
@@ -355,16 +438,16 @@ export function TaskWorkspace({
   async function toggleTaskEnvironment(
     task: TaskStatusRow,
     environmentTag: TagOptionRow,
-    available: boolean,
+    state: EnvironmentAvailabilityState,
   ) {
     setFeedback("");
 
-    const payload: TaskEnvironmentStatusInsert = {
-      user_id: user.id,
-      task_id: task.id,
-      environment_tag_id: environmentTag.id,
-      available,
-    };
+    const payload = buildEnvironmentStatusPayload(
+      user.id,
+      task.id,
+      environmentTag.id,
+      state,
+    );
     const { data: updatedEnvironmentStatus, error } = await supabase
       .from("task_environment_statuses")
       .upsert(payload, { onConflict: "task_id,environment_tag_id" })
@@ -431,7 +514,7 @@ export function TaskWorkspace({
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {feedback && !isCreateModalOpen ? (
+          {feedback && !isCreateModalOpen && !editingTask ? (
             <p className="mb-4 text-sm text-destructive">{feedback}</p>
           ) : null}
           {isLoading ? (
@@ -454,25 +537,20 @@ export function TaskWorkspace({
                   ? "Nenhuma tarefa futura cadastrada."
                   : "Nenhuma tarefa cadastrada."
               }
-              editingTaskId={editingTaskId}
-              editTaskForm={editTaskForm}
-              isSaving={isSaving}
               onAssignSprint={assignTaskToSprint}
-              onCancelEdit={cancelTaskEdit}
               onDelete={deleteTask}
               onEdit={startTaskEdit}
-              onEditField={setEditTaskField}
               onToggleEnvironment={
                 isFutureWorkspace ? undefined : toggleTaskEnvironment
               }
-              onSaveEdit={updateTask}
             />
           )}
         </CardContent>
       </Card>
 
       {isCreateModalOpen ? (
-        <CreateTaskModal
+        <TaskFormModal
+          mode="create"
           environmentTags={environmentTags}
           feedback={feedback}
           isFutureTask={isFutureWorkspace}
@@ -485,6 +563,23 @@ export function TaskWorkspace({
           taskForm={taskForm}
         />
       ) : null}
+
+      {editingTask ? (
+        <TaskFormModal
+          mode="edit"
+          environmentTags={environmentTags}
+          feedback={feedback}
+          isFutureTask={isFutureWorkspace}
+          isSaving={isSaving}
+          onClose={closeEditTaskModal}
+          onFieldChange={setEditTaskField}
+          onSubmit={updateTask}
+          sprints={sprints}
+          statusTags={statusTags}
+          taskForm={editTaskForm}
+          taskName={editingTask.nome}
+        />
+      ) : null}
     </div>
   );
 
@@ -492,14 +587,18 @@ export function TaskWorkspace({
     field: Field,
     value: TaskFormState[Field],
   ) {
-    setTaskForm((currentForm) => ({ ...currentForm, [field]: value }));
+    setTaskForm((currentForm) =>
+      updateTaskForm(currentForm, field, value, environmentTags),
+    );
   }
 
   function setEditTaskField<Field extends keyof TaskFormState>(
     field: Field,
     value: TaskFormState[Field],
   ) {
-    setEditTaskForm((currentForm) => ({ ...currentForm, [field]: value }));
+    setEditTaskForm((currentForm) =>
+      updateTaskForm(currentForm, field, value, environmentTags),
+    );
   }
 
   function openCreateTaskModal() {
@@ -520,7 +619,22 @@ export function TaskWorkspace({
   function startTaskEdit(task: TaskStatusRow) {
     setFeedback("");
     setEditingTaskId(task.id);
-    setEditTaskForm(getTaskFormState(task, sprints));
+    setEditTaskForm(
+      getTaskFormState(
+        task,
+        sprints,
+        getNotApplicableEnvironmentTagIds(environmentAvailability, task.id),
+      ),
+    );
+  }
+
+  function closeEditTaskModal() {
+    if (isSaving) {
+      return;
+    }
+
+    setFeedback("");
+    cancelTaskEdit();
   }
 
   function cancelTaskEdit() {
@@ -536,7 +650,7 @@ export function TaskWorkspace({
       return;
     }
 
-    await toggleTaskEnvironment(task, currentEnvironment, true);
+    await toggleTaskEnvironment(task, currentEnvironment, "available");
   }
 
   function upsertTaskEnvironmentStatus(status: TaskEnvironmentStatusRow) {
@@ -564,6 +678,15 @@ function buildTaskPayload(
   isFuture: boolean,
 ): TaskStatusInsert {
   const sprint = sprints.find((currentSprint) => currentSprint.id === form.sprint_id);
+  const environmentFields = normalizeTaskEnvironmentFields(
+    form,
+    environmentTags,
+    form.not_applicable_environment_tag_ids,
+  );
+  const hasEnvironment = environmentFields.environment_scope !== "none";
+  const firstApplicableEnvironment = environmentTags.find(
+    (tag) => !form.not_applicable_environment_tag_ids.includes(tag.id),
+  );
 
   return {
     user_id: userId,
@@ -577,6 +700,11 @@ function buildTaskPayload(
     sprint: isFuture ? "" : (sprint?.nome ?? ""),
     is_future: isFuture,
     status: form.status || statusTags[0]?.nome || "",
-    ambiente: form.ambiente || environmentTags[0]?.nome || "",
+    // Sem ambiente aplicável, o texto fica vazio em vez de herdar a primeira tag.
+    ambiente: hasEnvironment
+      ? environmentFields.ambiente || firstApplicableEnvironment?.nome || ""
+      : "",
+    task_type: sanitizeTaskType(form.task_type),
+    environment_scope: environmentFields.environment_scope,
   };
 }

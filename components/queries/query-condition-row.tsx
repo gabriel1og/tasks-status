@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   createQueryCondition,
+  getQueryFieldOptions,
   getQueryOperators,
   QUERY_FIELDS,
   QUERY_OPERATOR_LABELS,
@@ -142,6 +143,21 @@ function ConditionValueInput({
           <option value="">Selecione</option>
           <option value="true">Sim</option>
           <option value="false">Não</option>
+        </select>
+      ) : fieldType === "enum" ? (
+        <select
+          id={valueId}
+          aria-label={label}
+          value={condition.value}
+          className={selectInputClassName}
+          onChange={(event) => updateValue(event.target.value)}
+          required
+        >
+          {getQueryFieldOptions(condition.field).map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
         </select>
       ) : fieldType === "date" ? (
         <DateField

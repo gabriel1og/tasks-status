@@ -11,6 +11,16 @@ export type TaskEnvironmentAreaStatus =
   | "available"
   | "blocked";
 
+/** Natureza da tarefa; documentacao e planejamento sugerem escopo "none". */
+export type TaskType = "development" | "documentation" | "planning";
+
+/**
+ * pipeline: ambientes rastreados; cada ambiente pode ser marcado como
+ * "nao se aplica" em task_environment_statuses.applicable.
+ * none: nao se aplica; a tarefa fica fora do rastreamento de ambientes.
+ */
+export type TaskEnvironmentScope = "pipeline" | "none";
+
 export type TaskStatusRow = {
   id: string;
   user_id: string;
@@ -25,10 +35,19 @@ export type TaskStatusRow = {
   is_future: boolean;
   status: string;
   ambiente: string;
+  task_type: TaskType;
+  environment_scope: TaskEnvironmentScope;
   created_at: string;
 };
 
-export type TaskStatusInsert = Omit<TaskStatusRow, "id" | "created_at">;
+type TaskStatusDefaultedField = "task_type" | "environment_scope";
+
+/** Os campos de tipo e escopo possuem default no banco e podem ser omitidos. */
+export type TaskStatusInsert = Omit<
+  TaskStatusRow,
+  "id" | "created_at" | TaskStatusDefaultedField
+> &
+  Partial<Pick<TaskStatusRow, TaskStatusDefaultedField>>;
 
 export type TaskEnvironmentStatusRow = {
   id: string;
@@ -36,6 +55,8 @@ export type TaskEnvironmentStatusRow = {
   task_id: string;
   environment_tag_id: string;
   available: boolean;
+  /** false = "nao se aplica"; nunca pode estar disponivel. */
+  applicable: boolean;
   created_at: string;
   updated_at: string;
 };

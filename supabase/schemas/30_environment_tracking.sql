@@ -20,7 +20,10 @@ CREATE TABLE IF NOT EXISTS "public"."task_environment_statuses" (
     "environment_tag_id" "uuid" NOT NULL,
     "available" boolean DEFAULT false NOT NULL,
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    -- false = "nao se aplica": o ambiente nao faz parte da tarefa.
+    "applicable" boolean DEFAULT true NOT NULL,
+    CONSTRAINT "task_environment_statuses_applicable_check" CHECK (("applicable" OR (NOT "available")))
 );
 
 ALTER TABLE "public"."task_environment_statuses" OWNER TO "postgres";

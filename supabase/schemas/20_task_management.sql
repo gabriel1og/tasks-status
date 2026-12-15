@@ -43,7 +43,11 @@ CREATE TABLE IF NOT EXISTS "public"."task_statuses" (
     "is_future" boolean DEFAULT false NOT NULL,
     "github_references" "jsonb" DEFAULT '[]'::"jsonb" NOT NULL,
     "areas" "text"[] DEFAULT '{}'::"text"[] NOT NULL,
-    CONSTRAINT "task_statuses_areas_check" CHECK (("areas" <@ ARRAY['frontend'::"text", 'backend'::"text"]))
+    "task_type" "text" DEFAULT 'development'::"text" NOT NULL,
+    "environment_scope" "text" DEFAULT 'pipeline'::"text" NOT NULL,
+    CONSTRAINT "task_statuses_areas_check" CHECK (("areas" <@ ARRAY['frontend'::"text", 'backend'::"text"])),
+    CONSTRAINT "task_statuses_task_type_check" CHECK (("task_type" = ANY (ARRAY['development'::"text", 'documentation'::"text", 'planning'::"text"]))),
+    CONSTRAINT "task_statuses_environment_scope_check" CHECK (("environment_scope" = ANY (ARRAY['pipeline'::"text", 'none'::"text"])))
 );
 
 ALTER TABLE "public"."task_statuses" OWNER TO "postgres";

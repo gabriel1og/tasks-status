@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Boxes,
@@ -24,6 +24,12 @@ import {
   Tags,
 } from "lucide-react";
 
+import {
+  SIDEBAR_COLLAPSED_WIDTH,
+  SIDEBAR_EXPANDED_WIDTH,
+  SIDEBAR_TRANSITION_MS,
+  SidebarLayoutProvider,
+} from "@/components/sidebar-layout";
 import { Button } from "@/components/ui/button";
 import { Popover } from "@/components/ui/popover";
 import { TaskFlowLogo } from "@/components/taskflow-logo";
@@ -70,6 +76,21 @@ export function AppShell({ children, title }: AppShellProps) {
   );
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState("");
+  const [isSidebarTransitioning, setIsSidebarTransitioning] = useState(false);
+  // Sem animação até ler a preferência salva, para a página não "deslizar" ao carregar.
+  const [canAnimateSidebar, setCanAnimateSidebar] = useState(
+    hasReadSidebarPreference,
+  );
+  const transitionTimeoutRef = useRef<number | null>(null);
+  const sidebarLayout = useMemo(
+    () => ({
+      sidebarWidth: isSidebarCollapsed
+        ? SIDEBAR_COLLAPSED_WIDTH
+        : SIDEBAR_EXPANDED_WIDTH,
+      isSidebarTransitioning,
+    }),
+    [isSidebarCollapsed, isSidebarTransitioning],
+  );
 
   useEffect(() => {
     if (hasReadSidebarPreference) return;
@@ -78,7 +99,18 @@ export function AppShell({ children, title }: AppShellProps) {
       window.localStorage.getItem(sidebarStorageKey) === "true";
     hasReadSidebarPreference = true;
     setIsSidebarCollapsed(cachedSidebarCollapsed);
+    const frame = window.requestAnimationFrame(() => setCanAnimateSidebar(true));
+    return () => window.cancelAnimationFrame(frame);
   }, []);
+
+  useEffect(
+    () => () => {
+      if (transitionTimeoutRef.current) {
+        window.clearTimeout(transitionTimeoutRef.current);
+      }
+    },
+    [],
+  );
 
   async function signOut() {
     if (isSigningOut) {
@@ -105,6 +137,16 @@ export function AppShell({ children, title }: AppShellProps) {
   }
 
   function toggleSidebar() {
+    // Avisa a página durante a animação para ela não reagir às larguras intermediárias.
+    setIsSidebarTransitioning(true);
+    if (transitionTimeoutRef.current) {
+      window.clearTimeout(transitionTimeoutRef.current);
+    }
+    transitionTimeoutRef.current = window.setTimeout(() => {
+      setIsSidebarTransitioning(false);
+      transitionTimeoutRef.current = null;
+    }, SIDEBAR_TRANSITION_MS + 40);
+
     setIsSidebarCollapsed((currentValue) => {
       const nextValue = !currentValue;
 
@@ -117,8 +159,11 @@ export function AppShell({ children, title }: AppShellProps) {
   return (
     <div className="min-h-screen bg-background">
       <aside
+        data-sidebar-animating={isSidebarTransitioning}
         className={cn(
-          "fixed inset-y-0 left-0 hidden border-r bg-card/95 p-4 transition-[width] duration-200 md:flex md:flex-col",
+          "fixed inset-y-0 left-0 hidden border-r bg-card/95 p-4 md:flex md:flex-col",
+          canAnimateSidebar &&
+            "transition-[width] duration-200 ease-in-out motion-reduce:transition-none",
           isSidebarCollapsed ? "w-20" : "w-64",
         )}
       >
@@ -145,7 +190,13 @@ export function AppShell({ children, title }: AppShellProps) {
           onClick={signOut}
         />
       </aside>
-      <main className={cn(isSidebarCollapsed ? "md:pl-20" : "md:pl-64")}>
+      <main
+        className={cn(
+          canAnimateSidebar &&
+            "transition-[padding-left] duration-200 ease-in-out motion-reduce:transition-none",
+          isSidebarCollapsed ? "md:pl-20" : "md:pl-64",
+        )}
+      >
         <header className="sticky top-0 z-10 border-b bg-background/90 px-4 py-4 backdrop-blur md:px-8">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <h2 className="text-xl font-semibold">{title}</h2>
@@ -159,7 +210,11 @@ export function AppShell({ children, title }: AppShellProps) {
             </div>
           </div>
         </header>
-        <div className="p-4 md:p-8">{children}</div>
+        <div className="p-4 md:p-8">
+          <SidebarLayoutProvider value={sidebarLayout}>
+            {children}
+          </SidebarLayoutProvider>
+        </div>
       </main>
       {signOutError ? (
         <div
@@ -193,7 +248,7 @@ function SidebarNavigationGroup({
       aria-label={group.label}
     >
       {isCollapsed ? null : (
-        <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <p className="animate-sidebar-label truncate whitespace-nowrap px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
           {group.label}
         </p>
       )}
@@ -415,7 +470,11 @@ function SidebarNavItem({
         onMouseLeave={() => setTooltipPosition(null)}
       >
         <Icon className="h-4 w-4 shrink-0" />
-        {isCollapsed ? null : <span>{label}</span>}
+        {isCollapsed ? null : (
+          <span className="animate-sidebar-label truncate whitespace-nowrap">
+            {label}
+          </span>
+        )}
       </Link>
       {tooltipPosition
         ? createPortal(

@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.17"
+    PostgrestVersion: "17.1"
   }
   public: {
     Tables: {
@@ -30,6 +30,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           conditional?: boolean
           confirmed_by?: string
@@ -81,6 +82,7 @@ export type Database = {
           operation: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           entity: string
@@ -136,6 +138,7 @@ export type Database = {
           waiver_on: string | null
           waiver_reason: string
         }
+        ComputedFields: never
         Insert: {
           applicability?: string
           availability?: string
@@ -212,6 +215,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           assignee?: string
           authorized_by?: string
@@ -282,7 +286,7 @@ export type Database = {
           source_key: string
           source_match: string
           source_notes: string
-          source_record: Json
+          source_record: NonNullable<Json>
           sub_layout_id: string
           subcategory: string
           supplier: string
@@ -290,6 +294,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           archived_at?: string | null
           assignee?: string
@@ -308,7 +313,7 @@ export type Database = {
           source_key: string
           source_match?: string
           source_notes?: string
-          source_record?: Json
+          source_record?: NonNullable<Json>
           sub_layout_id?: string
           subcategory?: string
           supplier: string
@@ -334,7 +339,7 @@ export type Database = {
           source_key?: string
           source_match?: string
           source_notes?: string
-          source_record?: Json
+          source_record?: NonNullable<Json>
           sub_layout_id?: string
           subcategory?: string
           supplier?: string
@@ -351,6 +356,7 @@ export type Database = {
           nome: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -368,7 +374,7 @@ export type Database = {
       saved_queries: {
         Row: {
           created_at: string
-          definition: Json
+          definition: NonNullable<Json>
           descricao: string
           folder_id: string | null
           id: string
@@ -377,9 +383,10 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
-          definition?: Json
+          definition?: NonNullable<Json>
           descricao?: string
           folder_id?: string | null
           id?: string
@@ -390,7 +397,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
-          definition?: Json
+          definition?: NonNullable<Json>
           descricao?: string
           folder_id?: string | null
           id?: string
@@ -416,20 +423,21 @@ export type Database = {
           data_fim: string
           data_inicio: string
           id: string
-          links: Json
+          links: NonNullable<Json>
           nome: string
           objetivo: string
           observacoes: string
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           criterios_sucesso?: string
           data_fim: string
           data_inicio: string
           id?: string
-          links?: Json
+          links?: NonNullable<Json>
           nome: string
           objetivo?: string
           observacoes?: string
@@ -442,7 +450,7 @@ export type Database = {
           data_fim?: string
           data_inicio?: string
           id?: string
-          links?: Json
+          links?: NonNullable<Json>
           nome?: string
           objetivo?: string
           observacoes?: string
@@ -460,6 +468,7 @@ export type Database = {
           tipo: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           cor?: string
           created_at?: string
@@ -489,6 +498,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           area: string
           created_at?: string
@@ -528,6 +538,7 @@ export type Database = {
       }
       task_environment_statuses: {
         Row: {
+          applicable: boolean
           available: boolean
           created_at: string
           environment_tag_id: string
@@ -536,7 +547,9 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
+          applicable?: boolean
           available?: boolean
           created_at?: string
           environment_tag_id: string
@@ -546,6 +559,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          applicable?: boolean
           available?: boolean
           created_at?: string
           environment_tag_id?: string
@@ -578,7 +592,8 @@ export type Database = {
           azure: string
           azure_url: string
           created_at: string
-          github_references: Json
+          environment_scope: string
+          github_references: NonNullable<Json>
           id: string
           is_future: boolean
           liveops_url: string
@@ -586,15 +601,18 @@ export type Database = {
           sprint: string
           sprint_id: string | null
           status: string
+          task_type: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           ambiente: string
           areas?: string[]
           azure?: string
           azure_url?: string
           created_at?: string
-          github_references?: Json
+          environment_scope?: string
+          github_references?: NonNullable<Json>
           id?: string
           is_future?: boolean
           liveops_url?: string
@@ -602,6 +620,7 @@ export type Database = {
           sprint?: string
           sprint_id?: string | null
           status: string
+          task_type?: string
           user_id: string
         }
         Update: {
@@ -610,7 +629,8 @@ export type Database = {
           azure?: string
           azure_url?: string
           created_at?: string
-          github_references?: Json
+          environment_scope?: string
+          github_references?: NonNullable<Json>
           id?: string
           is_future?: boolean
           liveops_url?: string
@@ -618,6 +638,7 @@ export type Database = {
           sprint?: string
           sprint_id?: string | null
           status?: string
+          task_type?: string
           user_id?: string
         }
         Relationships: [
@@ -640,6 +661,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           archived_at?: string | null
           color?: string
@@ -671,6 +693,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           category_id: string
           created_at?: string
@@ -711,6 +734,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -738,6 +762,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           daily_goal_minutes?: number
@@ -759,6 +784,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           cargo?: string
           nome?: string

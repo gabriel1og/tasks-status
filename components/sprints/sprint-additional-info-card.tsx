@@ -64,6 +64,10 @@ export function SprintAdditionalInfoCard({
     () => summarizeTasksByField(tasks, "ambiente"),
     [tasks],
   );
+  const typeDistribution = useMemo(
+    () => summarizeTasksByField(tasks, "task_type"),
+    [tasks],
+  );
 
   function changeEditing(nextIsEditing: boolean) {
     setIsEditing(nextIsEditing);
@@ -139,6 +143,7 @@ export function SprintAdditionalInfoCard({
               taskCount={tasks.length}
               statusDistribution={statusDistribution}
               environmentDistribution={environmentDistribution}
+              typeDistribution={typeDistribution}
               tags={tags}
             />
             {isEditing ? (
@@ -165,12 +170,14 @@ function SprintOverview({
   taskCount,
   statusDistribution,
   environmentDistribution,
+  typeDistribution,
   tags,
 }: {
   timing: ReturnType<typeof getSprintTiming> | null;
   taskCount: number;
   statusDistribution: ReturnType<typeof summarizeTasksByField>;
   environmentDistribution: ReturnType<typeof summarizeTasksByField>;
+  typeDistribution: ReturnType<typeof summarizeTasksByField>;
   tags: TagOptionRow[];
 }) {
   return (
@@ -180,7 +187,7 @@ function SprintOverview({
         <OverviewValue label="Período" value={timing?.detail ?? "-"} />
         <OverviewValue label="Tarefas" value={String(taskCount)} />
       </div>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-3">
         <DistributionList
           label="Distribuição por status"
           items={statusDistribution}
@@ -191,6 +198,11 @@ function SprintOverview({
           label="Distribuição por ambiente"
           items={environmentDistribution}
           tagKind="ambiente"
+          tags={tags}
+        />
+        <DistributionList
+          label="Distribuição por tipo"
+          items={typeDistribution}
           tags={tags}
         />
       </div>
@@ -217,7 +229,8 @@ function DistributionList({
 }: {
   label: string;
   items: ReturnType<typeof summarizeTasksByField>;
-  tagKind: TagKind;
+  /** Sem tagKind (ex.: tipo da tarefa), os selos usam a cor neutra. */
+  tagKind?: TagKind;
   tags: TagOptionRow[];
 }) {
   return (
@@ -247,12 +260,15 @@ function DistributionBadge({
   tags,
 }: {
   item: ReturnType<typeof summarizeTasksByField>[number];
-  tagKind: TagKind;
+  tagKind?: TagKind;
   tags: TagOptionRow[];
 }) {
-  const tag = tags.find(
-    (candidate) => candidate.tipo === tagKind && candidate.nome === item.name,
-  );
+  const tag = tagKind
+    ? tags.find(
+        (candidate) =>
+          candidate.tipo === tagKind && candidate.nome === item.name,
+      )
+    : undefined;
   return (
     <span
       className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-white"

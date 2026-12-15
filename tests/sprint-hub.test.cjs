@@ -108,3 +108,21 @@ test("summarizes tasks by status and environment", () => {
     { name: "Produção", count: 1 },
   ]);
 });
+
+test("summarizes tasks without environment and by task type", () => {
+  const tasks = [
+    { status: "Pendente", ambiente: "", environment_scope: "none", task_type: "documentation" },
+    { status: "Pendente", ambiente: "Producao", environment_scope: "pipeline", task_type: "development" },
+    { status: "Pendente", ambiente: "", environment_scope: "none", task_type: "planning" },
+  ];
+
+  assert.deepEqual(summarizeTasksByField(tasks, "ambiente"), [
+    { name: "Não se aplica", count: 2 },
+    { name: "Producao", count: 1 },
+  ]);
+  assert.deepEqual(summarizeTasksByField(tasks, "task_type"), [
+    { name: "Desenvolvimento", count: 1 },
+    { name: "Documentação", count: 1 },
+    { name: "Planejamento", count: 1 },
+  ]);
+});

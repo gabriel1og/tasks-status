@@ -1,4 +1,8 @@
-import { getQueryOperators, QUERY_FIELDS } from "@/lib/task-query-fields";
+import {
+  getQueryFieldOptions,
+  getQueryOperators,
+  QUERY_FIELDS,
+} from "@/lib/task-query-fields";
 import type { QueryField, QueryOperator } from "@/types/queries";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -36,6 +40,13 @@ function validateConditionValue(
   }
   if (condition.field === "created_at" && !isCalendarDate(condition.value)) {
     return "Informe uma data válida para a condição de data de criação.";
+  }
+  const options = getQueryFieldOptions(condition.field as QueryField);
+  if (
+    options.length &&
+    !options.some((option) => option.value === condition.value)
+  ) {
+    return "Escolha uma opção válida para cada condição.";
   }
   return null;
 }
