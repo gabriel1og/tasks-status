@@ -1,16 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
   Eye,
+  Info,
   MinusCircle,
   Pencil,
   Trash2,
 } from "lucide-react";
 
+import { TaskInfoModal } from "@/components/environments/task-info-modal";
 import { selectInputClassName } from "@/components/tasks/task-form";
 import { TaskEnvironmentModal } from "@/components/tasks/task-environment-modal";
 import { TaskGithubCell } from "@/components/tasks/task-github-cell";
@@ -90,6 +92,13 @@ const taskFieldLabels: Record<FilterableTaskField, string> = {
   ambiente: "Ambiente",
 };
 
+/**
+ * Abaixo desta largura (em px) da área da tabela, Azure, LiveOps, GitHub e
+ * Áreas saem da tabela e ficam no modal de informações. A medida é da própria
+ * tabela, então vale para sidebar aberta, fechada ou telas menores.
+ */
+const COMPACT_TASK_TABLE_MAX_WIDTH = 1280;
+
 const taskCollator = new Intl.Collator("pt-BR", {
   numeric: true,
   sensitivity: "base",
@@ -139,14 +148,24 @@ export function TaskTable({
     ],
   );
   const hasActiveFilters = Object.values(filters).some(Boolean);
-  const canShowActions = showEnvironmentMonitor || Boolean(onDelete && onEdit);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const isCompact = useIsNarrowerThan(
+    containerRef,
+    COMPACT_TASK_TABLE_MAX_WIDTH,
+    tasks.length > 0,
+  );
+  const [selectedInfoTask, setSelectedInfoTask] =
+    useState<TaskStatusRow | null>(null);
+  const showSecondaryColumns = !isCompact;
+  const visibleGithubInfo = showGithubInfo && showSecondaryColumns;
+  const visibleAreaInfo = showAreaInfo && showSecondaryColumns;
 
   if (!tasks.length) {
     return <p className="text-sm text-muted-foreground">{emptyMessage}</p>;
   }
 
   return (
-    <div className="space-y-4">
+    <div ref={containerRef} className="space-y-4">
       <TaskFilters
         filters={filters}
         hasActiveFilters={hasActiveFilters}
@@ -164,14 +183,14 @@ export function TaskTable({
         <TableHeader>
           <TableRow>
             <TableHead className="min-w-48">Nome</TableHead>
-            <TableHead>Azure</TableHead>
-            <TableHead>LiveOps</TableHead>
-            {showGithubInfo ? <TableHead>GitHub</TableHead> : null}
-            {showAreaInfo ? <TableHead>Áreas</TableHead> : null}
+            {showSecondaryColumns ? <TableHead>Azure</TableHead> : null}
+            {showSecondaryColumns ? <TableHead>LiveOps</TableHead> : null}
+            {visibleGithubInfo ? <TableHead>GitHub</TableHead> : null}
+            {visibleAreaInfo ? <TableHead>Áreas</TableHead> : null}
             <SortableTableHead field="sprint" sort={sort} onSort={toggleSort} />
             <SortableTableHead field="status" sort={sort} onSort={toggleSort} />
             <SortableTableHead field="ambiente" sort={sort} onSort={toggleSort} />
-            {canShowActions ? <TableHead className="w-px whitespace-nowrap">Ações</TableHead> : null}
+            <TableHead className="w-px whitespace-nowrap">Ações</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -184,23 +203,25 @@ export function TaskTable({
                 environmentTags={environmentTags}
                 environmentAvailability={taskEnvironmentAvailability}
                 sprints={sprints}
-                showGithubInfo={showGithubInfo}
+                showSecondaryColumns={showSecondaryColumns}
+                showGithubInfo={visibleGithubInfo}
                 showEnvironmentMonitor={showEnvironmentMonitor}
-                showAreaInfo={showAreaInfo}
+                showAreaInfo={visibleAreaInfo}
                 sprintCellMode={sprintCellMode}
                 onAssignSprint={onAssignSprint}
                 onDelete={onDelete}
                 onEdit={onEdit}
                 onShowEnvironments={setSelectedEnvironmentTask}
+                onShowInfo={setSelectedInfoTask}
               />
             ))
           ) : (
             <TableRow>
               <TableCell
                 colSpan={getTaskTableColumnCount(
-                  canShowActions,
-                  showGithubInfo,
-                  showAreaInfo,
+                  showSecondaryColumns,
+                  visibleGithubInfo,
+                  visibleAreaInfo,
                 )}
                 className="h-24 text-center text-muted-foreground"
               >
@@ -210,6 +231,15 @@ export function TaskTable({
           )}
         </TableBody>
       </Table>
+
+      {selectedInfoTask ? (
+        <TaskInfoModal
+          task={selectedInfoTask}
+          tags={tags}
+          availability={taskEnvironmentAvailability}
+          onClose={() => setSelectedInfoTask(null)}
+        />
+      ) : null}
 
       {selectedEnvironmentTask ? (
         <TaskEnvironmentModal
@@ -243,6 +273,7 @@ function ReadonlyTaskRow({
   environmentTags,
   environmentAvailability,
   sprints,
+  showSecondaryColumns,
   showGithubInfo,
   showEnvironmentMonitor,
   showAreaInfo,
@@ -251,12 +282,14 @@ function ReadonlyTaskRow({
   onDelete,
   onEdit,
   onShowEnvironments,
+  onShowInfo,
 }: {
   task: TaskStatusRow;
   tags: TagOptionRow[];
   environmentTags: TagOptionRow[];
   environmentAvailability: TaskEnvironmentAvailability;
   sprints: SprintRow[];
+  showSecondaryColumns: boolean;
   showGithubInfo: boolean;
   showEnvironmentMonitor: boolean;
   showAreaInfo: boolean;
@@ -265,6 +298,7 @@ function ReadonlyTaskRow({
   onDelete?: (taskId: string) => void;
   onEdit?: (task: TaskStatusRow) => void;
   onShowEnvironments: (task: TaskStatusRow) => void;
+  onShowInfo: (task: TaskStatusRow) => void;
 }) {
   return (
     <TableRow>
@@ -272,8 +306,12 @@ function ReadonlyTaskRow({
         {task.nome}
         <TaskTypeLabel task={task} />
       </TableCell>
-      <TableCell><TaskTextLink text={task.azure} url={task.azure_url} /></TableCell>
-      <TableCell><TaskIconLink label={`Abrir LiveOps de ${task.nome}`} url={task.liveops_url} /></TableCell>
+      {showSecondaryColumns ? (
+        <>
+          <TableCell><TaskTextLink text={task.azure} url={task.azure_url} /></TableCell>
+          <TableCell><TaskIconLink label={`Abrir LiveOps de ${task.nome}`} url={task.liveops_url} /></TableCell>
+        </>
+      ) : null}
       {showGithubInfo ? (
         <TableCell>
           <TaskGithubCell
@@ -316,25 +354,28 @@ function ReadonlyTaskRow({
           environmentAvailability={environmentAvailability}
         />
       </TableCell>
-      {showEnvironmentMonitor || (onDelete && onEdit) ? (
-        <TableCell className="w-px">
-          <div className="flex flex-nowrap items-center gap-1">
-            {showEnvironmentMonitor ? (
-              <EnvironmentStatusAction task={task} onClick={onShowEnvironments} />
-            ) : null}
-            {onEdit ? (
-              <Button variant="ghost" size="icon" onClick={() => onEdit(task)} aria-label={`Editar ${task.nome}`}>
-                <Pencil className="h-4 w-4" />
-              </Button>
-            ) : null}
-            {onDelete ? (
-              <Button variant="ghost" size="icon" onClick={() => onDelete(task.id)} aria-label={`Remover ${task.nome}`}>
-                <Trash2 className="h-4 w-4" />
-              </Button>
-            ) : null}
-          </div>
-        </TableCell>
-      ) : null}
+      <TableCell className="w-px">
+        <div className="flex flex-nowrap items-center gap-1">
+          <Tooltip content="Ver informações da tarefa">
+            <Button variant="ghost" size="icon" onClick={() => onShowInfo(task)} aria-label={`Ver informações de ${task.nome}`}>
+              <Info className="h-4 w-4" />
+            </Button>
+          </Tooltip>
+          {showEnvironmentMonitor ? (
+            <EnvironmentStatusAction task={task} onClick={onShowEnvironments} />
+          ) : null}
+          {onEdit ? (
+            <Button variant="ghost" size="icon" onClick={() => onEdit(task)} aria-label={`Editar ${task.nome}`}>
+              <Pencil className="h-4 w-4" />
+            </Button>
+          ) : null}
+          {onDelete ? (
+            <Button variant="ghost" size="icon" onClick={() => onDelete(task.id)} aria-label={`Remover ${task.nome}`}>
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          ) : null}
+        </div>
+      </TableCell>
     </TableRow>
   );
 }
@@ -475,15 +516,44 @@ function normalizeValue(value: string | null | undefined) {
   return (value ?? "").trim().toLocaleLowerCase("pt-BR");
 }
 
+/** Nome, Sprint, Status, Ambiente e Ações sempre aparecem; o restante depende da largura. */
 function getTaskTableColumnCount(
-  canShowActions: boolean,
+  showSecondaryColumns: boolean,
   showGithubInfo: boolean,
   showAreaInfo: boolean,
 ) {
   return (
-    6 +
+    5 +
+    (showSecondaryColumns ? 2 : 0) +
     (showGithubInfo ? 1 : 0) +
-    (showAreaInfo ? 1 : 0) +
-    (canShowActions ? 1 : 0)
+    (showAreaInfo ? 1 : 0)
   );
+}
+
+/**
+ * Observa a largura do elemento e indica quando ela fica abaixo do limite.
+ * Exemplo: const isCompact = useIsNarrowerThan(ref, 1280, hasContent).
+ */
+function useIsNarrowerThan(
+  ref: React.RefObject<HTMLElement | null>,
+  maxWidth: number,
+  isMounted: boolean,
+) {
+  const [isNarrow, setIsNarrow] = useState(false);
+
+  // Layout effect: mede antes da pintura e evita mostrar a tabela larga por um quadro.
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || !isMounted) {
+      return;
+    }
+
+    const update = () => setIsNarrow(element.clientWidth < maxWidth);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [isMounted, maxWidth, ref]);
+
+  return isNarrow;
 }
