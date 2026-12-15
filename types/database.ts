@@ -15,11 +15,11 @@ export type TaskEnvironmentAreaStatus =
 export type TaskType = "development" | "documentation" | "planning";
 
 /**
- * pipeline: Desenvolvimento -> Homologacao -> Producao.
- * single: somente o ambiente alvo (scope_environment_tag_id).
+ * pipeline: ambientes rastreados; cada ambiente pode ser marcado como
+ * "nao se aplica" em task_environment_statuses.applicable.
  * none: nao se aplica; a tarefa fica fora do rastreamento de ambientes.
  */
-export type TaskEnvironmentScope = "pipeline" | "single" | "none";
+export type TaskEnvironmentScope = "pipeline" | "none";
 
 export type TaskStatusRow = {
   id: string;
@@ -37,14 +37,10 @@ export type TaskStatusRow = {
   ambiente: string;
   task_type: TaskType;
   environment_scope: TaskEnvironmentScope;
-  scope_environment_tag_id: string | null;
   created_at: string;
 };
 
-type TaskStatusDefaultedField =
-  | "task_type"
-  | "environment_scope"
-  | "scope_environment_tag_id";
+type TaskStatusDefaultedField = "task_type" | "environment_scope";
 
 /** Os campos de tipo e escopo possuem default no banco e podem ser omitidos. */
 export type TaskStatusInsert = Omit<
@@ -59,6 +55,8 @@ export type TaskEnvironmentStatusRow = {
   task_id: string;
   environment_tag_id: string;
   available: boolean;
+  /** false = "nao se aplica"; nunca pode estar disponivel. */
+  applicable: boolean;
   created_at: string;
   updated_at: string;
 };

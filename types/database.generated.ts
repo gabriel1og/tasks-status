@@ -538,6 +538,7 @@ export type Database = {
       }
       task_environment_statuses: {
         Row: {
+          applicable: boolean
           available: boolean
           created_at: string
           environment_tag_id: string
@@ -548,6 +549,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          applicable?: boolean
           available?: boolean
           created_at?: string
           environment_tag_id: string
@@ -557,6 +559,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          applicable?: boolean
           available?: boolean
           created_at?: string
           environment_tag_id?: string
@@ -595,7 +598,6 @@ export type Database = {
           is_future: boolean
           liveops_url: string
           nome: string
-          scope_environment_tag_id: string | null
           sprint: string
           sprint_id: string | null
           status: string
@@ -615,7 +617,6 @@ export type Database = {
           is_future?: boolean
           liveops_url?: string
           nome: string
-          scope_environment_tag_id?: string | null
           sprint?: string
           sprint_id?: string | null
           status: string
@@ -634,7 +635,6 @@ export type Database = {
           is_future?: boolean
           liveops_url?: string
           nome?: string
-          scope_environment_tag_id?: string | null
           sprint?: string
           sprint_id?: string | null
           status?: string
@@ -642,13 +642,6 @@ export type Database = {
           user_id?: string
         }
         Relationships: [
-          {
-            foreignKeyName: "task_statuses_scope_environment_owner_fkey"
-            columns: ["scope_environment_tag_id", "user_id"]
-            isOneToOne: false
-            referencedRelation: "tag_options"
-            referencedColumns: ["id", "user_id"]
-          },
           {
             foreignKeyName: "task_statuses_sprint_id_fkey"
             columns: ["sprint_id"]
