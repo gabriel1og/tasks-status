@@ -25,11 +25,17 @@ import {
 import { Tooltip } from "@/components/ui/tooltip";
 import {
   analyzeTaskEnvironmentConsistency,
+  isTrackedColumnInTaskScope,
   summarizeEnvironmentConsistency,
   type EnvironmentConsistencyReport,
   type EnvironmentConsistencyStatus,
   type TrackedEnvironmentColumn,
 } from "@/lib/environment-tracking";
+import {
+  sanitizeEnvironmentScope,
+  TASK_ENVIRONMENT_SCOPE_LABELS,
+} from "@/lib/task-environment-scope";
+import { sanitizeTaskType, TASK_TYPE_LABELS } from "@/lib/task-types";
 import { getEnvironmentAvailability } from "@/lib/task-environments";
 import type { TaskEnvironmentAvailability } from "@/lib/task-environments";
 import type { TagOptionRow, TaskStatusRow } from "@/types/database";
@@ -47,12 +53,14 @@ type EnvironmentTrackingTableProps = {
   ) => void;
 };
 
-type AnalysisFilter = "all" | EnvironmentConsistencyStatus;
+// "applicable" é o padrão: tarefas sem ambiente aplicável ficam escondidas.
+type AnalysisFilter = "applicable" | "all" | EnvironmentConsistencyStatus;
 
 const analysisLabels: Record<EnvironmentConsistencyStatus, string> = {
   compatible: "Compatível",
   incompatible: "Incompatível",
   untracked: "Sem rastreamento",
+  not_applicable: "Não se aplica",
 };
 
 /** Renderiza a matriz editável e a análise. Exemplo: <EnvironmentTrackingTable {...props} />. */
@@ -66,7 +74,7 @@ export function EnvironmentTrackingTable({
 }: EnvironmentTrackingTableProps) {
   const [query, setQuery] = useState("");
   const [analysisFilter, setAnalysisFilter] =
-    useState<AnalysisFilter>("all");
+    useState<AnalysisFilter>("applicable");
   const [selectedTask, setSelectedTask] = useState<TaskStatusRow | null>(null);
   const reports = useMemo(
     () =>
@@ -87,7 +95,10 @@ export function EnvironmentTrackingTable({
           normalizeSearchValue(query),
         );
         const matchesAnalysis =
-          analysisFilter === "all" || report?.status === analysisFilter;
+          analysisFilter === "all" ||
+          (analysisFilter === "applicable"
+            ? report?.status !== "not_applicable"
+            : report?.status === analysisFilter);
 
         return matchesQuery && matchesAnalysis;
       }),
@@ -101,10 +112,11 @@ export function EnvironmentTrackingTable({
   return (
     <div className="space-y-6">
       <EnvironmentSummary
+        applicable={summary.applicable}
         compatible={summary.compatible}
         incompatible={summary.incompatible}
+        notApplicable={summary.not_applicable}
         organizationPercentage={summary.organizationPercentage}
-        total={summary.total}
         untracked={summary.untracked}
       />
 
@@ -113,9 +125,11 @@ export function EnvironmentTrackingTable({
           <div className="space-y-2">
             <CardTitle className="text-left">Rastreamento por ambiente</CardTitle>
             <p className="max-w-3xl text-sm text-muted-foreground">
-              A compatibilidade considera a sequência Desenvolvimento →
-              Homologação → Produção e confere se o ambiente atual está marcado
-              como disponível.
+              No fluxo completo, a compatibilidade considera a sequência
+              Desenvolvimento → Homologação → Produção. No ambiente único, só
+              valem o Local e o ambiente alvo. Em todos os casos, o ambiente
+              atual precisa estar marcado como disponível. Tarefas sem ambiente
+              aplicável ficam fora da análise.
             </p>
           </div>
           <div className="flex w-full flex-col gap-3 sm:flex-row md:w-auto">
@@ -134,10 +148,12 @@ export function EnvironmentTrackingTable({
               }
               aria-label="Filtrar por análise"
             >
-              <option value="all">Todas as análises</option>
+              <option value="applicable">Tarefas rastreáveis</option>
+              <option value="all">Todas as tarefas</option>
               <option value="compatible">Compatíveis</option>
               <option value="incompatible">Incompatíveis</option>
               <option value="untracked">Sem rastreamento</option>
+              <option value="not_applicable">Não se aplica</option>
             </select>
           </div>
         </CardHeader>
@@ -167,16 +183,18 @@ export function EnvironmentTrackingTable({
 }
 
 function EnvironmentSummary({
-  total,
+  applicable,
   compatible,
   incompatible,
   untracked,
+  notApplicable,
   organizationPercentage,
 }: {
-  total: number;
+  applicable: number;
   compatible: number;
   incompatible: number;
   untracked: number;
+  notApplicable: number;
   organizationPercentage: number;
 }) {
   const metrics = [
@@ -184,10 +202,11 @@ function EnvironmentSummary({
     { label: "Compatíveis", value: compatible },
     { label: "Incompatíveis", value: incompatible },
     { label: "Sem rastreamento", value: untracked },
+    { label: "Não se aplica", value: notApplicable },
   ];
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
       {metrics.map((metric) => (
         <Card key={metric.label}>
           <CardContent className="p-4">
@@ -197,7 +216,8 @@ function EnvironmentSummary({
             <p className="mt-2 text-2xl font-semibold">{metric.value}</p>
             {metric.label === "Organização" ? (
               <p className="mt-1 text-xs text-muted-foreground">
-                {total} {total === 1 ? "tarefa analisada" : "tarefas analisadas"}
+                {applicable}{" "}
+                {applicable === 1 ? "tarefa rastreável" : "tarefas rastreáveis"}
               </p>
             ) : null}
           </CardContent>
@@ -245,7 +265,10 @@ function EnvironmentMatrix({
       <TableBody>
         {tasks.map((task) => (
           <TableRow key={task.id}>
-            <TableCell className="font-medium">{task.nome}</TableCell>
+            <TableCell className="font-medium">
+              {task.nome}
+              <TaskScopeHint task={task} columns={columns} />
+            </TableCell>
             {columns.map((column) => {
               const available = column.tag
                 ? getEnvironmentAvailability(
@@ -264,6 +287,7 @@ function EnvironmentMatrix({
                     task={task}
                     column={column}
                     available={available}
+                    inScope={isTrackedColumnInTaskScope(task, column, columns)}
                     isSaving={savingStatusKeys.includes(statusKey)}
                     onToggleEnvironment={onToggleEnvironment}
                   />
@@ -293,16 +317,50 @@ function EnvironmentMatrix({
   );
 }
 
+/** Tipo (quando não é Desenvolvimento) e escopo diferente do fluxo completo. */
+function TaskScopeHint({
+  task,
+  columns,
+}: {
+  task: TaskStatusRow;
+  columns: TrackedEnvironmentColumn[];
+}) {
+  const taskType = sanitizeTaskType(task.task_type);
+  const scope = sanitizeEnvironmentScope(task.environment_scope);
+  const targetColumn = columns.find(
+    (column) =>
+      column.tag && column.tag.id === task.scope_environment_tag_id,
+  );
+  const hints = [
+    taskType !== "development" ? TASK_TYPE_LABELS[taskType] : "",
+    scope === "single"
+      ? `${TASK_ENVIRONMENT_SCOPE_LABELS.single}: ${targetColumn?.label ?? "sem alvo"}`
+      : scope === "none"
+        ? TASK_ENVIRONMENT_SCOPE_LABELS.none
+        : "",
+  ].filter(Boolean);
+
+  if (!hints.length) return null;
+
+  return (
+    <span className="block text-xs font-normal text-muted-foreground">
+      {hints.join(" · ")}
+    </span>
+  );
+}
+
 function EnvironmentStatusButton({
   task,
   column,
   available,
+  inScope,
   isSaving,
   onToggleEnvironment,
 }: {
   task: TaskStatusRow;
   column: TrackedEnvironmentColumn;
   available: boolean;
+  inScope: boolean;
   isSaving: boolean;
   onToggleEnvironment: EnvironmentTrackingTableProps["onToggleEnvironment"];
 }) {
@@ -312,6 +370,37 @@ function EnvironmentStatusButton({
         <MinusCircle className="h-4 w-4" />
         Não configurado
       </span>
+    );
+  }
+  if (!inScope && available) {
+    // Marcação antiga fora do escopo: permite desmarcar para corrigir a análise.
+    return (
+      <Tooltip content="Marcado fora do escopo. Clique para desmarcar.">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="text-amber-700 hover:text-amber-800 dark:text-amber-300"
+          disabled={isSaving}
+          aria-label={`${column.label} de ${task.nome}: marcado fora do escopo, desmarcar`}
+          onClick={() => onToggleEnvironment(task, column, false)}
+        >
+          <CircleAlert className="h-4 w-4" />
+          {isSaving ? "Salvando..." : "Fora do escopo"}
+        </Button>
+      </Tooltip>
+    );
+  }
+  if (!inScope) {
+    return (
+      <Tooltip content="Fora do escopo da tarefa">
+        <span className="inline-flex items-center text-sm text-muted-foreground">
+          <span aria-hidden="true">—</span>
+          <span className="sr-only">
+            {column.label} fora do escopo de {task.nome}
+          </span>
+        </span>
+      </Tooltip>
     );
   }
 
@@ -351,9 +440,14 @@ function EnvironmentAnalysis({
     compatible: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
     incompatible: "bg-destructive/15 text-destructive",
     untracked: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+    not_applicable: "bg-muted text-muted-foreground",
   }[report.status];
   const StatusIcon =
-    report.status === "compatible" ? CheckCircle2 : CircleAlert;
+    report.status === "compatible"
+      ? CheckCircle2
+      : report.status === "not_applicable"
+        ? MinusCircle
+        : CircleAlert;
 
   return (
     <div className="space-y-1.5">

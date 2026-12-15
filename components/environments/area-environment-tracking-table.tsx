@@ -16,10 +16,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type {
-  TrackedEnvironmentColumn,
-  TrackedEnvironmentKey,
+import {
+  getLocalEnvironmentTagId,
+  type TrackedEnvironmentColumn,
+  type TrackedEnvironmentKey,
 } from "@/lib/environment-tracking";
+import { isEnvironmentTrackedTask } from "@/lib/task-environment-scope";
 import {
   findTaskAreaStatus,
   getTaskAreaComparison,
@@ -94,12 +96,21 @@ type AreaEnvironmentTrackingTableProps = {
 
 /** Renderiza o acompanhamento opcional das áreas por ambiente. Exemplo: <AreaEnvironmentTrackingTable {...props} />. */
 export function AreaEnvironmentTrackingTable({
-  tasks,
+  tasks: allTasks,
   columns,
   areaStatuses,
   savingStatusKeys,
   onStatusChange,
 }: AreaEnvironmentTrackingTableProps) {
+  // Tarefas sem ambiente aplicável não participam da comparação entre áreas.
+  const tasks = useMemo(
+    () => allTasks.filter(isEnvironmentTrackedTask),
+    [allTasks],
+  );
+  const localEnvironmentTagId = useMemo(
+    () => getLocalEnvironmentTagId(columns),
+    [columns],
+  );
   const availableColumns = useMemo(
     () => columns.filter((column) => column.tag),
     [columns],
@@ -124,9 +135,10 @@ export function AreaEnvironmentTrackingTable({
             tasks,
             areaStatuses,
             environment.tag.id,
+            localEnvironmentTagId,
           )
         : emptyComparisonSummary,
-    [areaStatuses, environment, tasks],
+    [areaStatuses, environment, localEnvironmentTagId, tasks],
   );
   const hasActiveFilters =
     Boolean(query) || areaFilter !== "both" || comparisonFilter !== "all";
@@ -161,12 +173,21 @@ export function AreaEnvironmentTrackingTable({
         task,
         areaStatuses,
         environment.tag.id,
+        localEnvironmentTagId,
       ).status;
       return comparisonFilter === "attention"
         ? attentionStatuses.includes(status as ComparableTaskAreaStatus)
         : status === comparisonFilter;
     });
-  }, [areaFilter, areaStatuses, comparisonFilter, environment, query, tasks]);
+  }, [
+    areaFilter,
+    areaStatuses,
+    comparisonFilter,
+    environment,
+    localEnvironmentTagId,
+    query,
+    tasks,
+  ]);
 
   return (
     <Card>
@@ -178,7 +199,8 @@ export function AreaEnvironmentTrackingTable({
             </h3>
             <p className="max-w-3xl text-sm text-muted-foreground">
               Compare somente as áreas envolvidas na tarefa. Uma área não
-              participante é exibida como não aplicável.
+              participante é exibida como não aplicável, e ambientes fora do
+              escopo da tarefa não são comparados.
             </p>
           </div>
           <EnvironmentComparisonSelector
@@ -255,6 +277,7 @@ export function AreaEnvironmentTrackingTable({
             <AreaComparisonMatrix
               tasks={visibleTasks}
               environment={environment}
+              localEnvironmentTagId={localEnvironmentTagId}
               areaStatuses={areaStatuses}
               savingStatusKeys={savingStatusKeys}
               onStatusChange={onStatusChange}
@@ -292,11 +315,13 @@ function AreaComparisonSummary({
 function AreaComparisonMatrix({
   tasks,
   environment,
+  localEnvironmentTagId,
   areaStatuses,
   savingStatusKeys,
   onStatusChange,
 }: Omit<AreaEnvironmentTrackingTableProps, "columns"> & {
   environment: TrackedEnvironmentColumn;
+  localEnvironmentTagId: string | null;
 }) {
   if (!tasks.length || !environment.tag) {
     return (
@@ -322,6 +347,7 @@ function AreaComparisonMatrix({
             key={task.id}
             task={task}
             environment={environment}
+            localEnvironmentTagId={localEnvironmentTagId}
             areaStatuses={areaStatuses}
             savingStatusKeys={savingStatusKeys}
             onStatusChange={onStatusChange}
@@ -335,12 +361,14 @@ function AreaComparisonMatrix({
 function AreaComparisonRow({
   task,
   environment,
+  localEnvironmentTagId,
   areaStatuses,
   savingStatusKeys,
   onStatusChange,
 }: Omit<AreaEnvironmentTrackingTableProps, "tasks" | "columns"> & {
   task: TaskStatusRow;
   environment: TrackedEnvironmentColumn;
+  localEnvironmentTagId: string | null;
 }) {
   const areas = sanitizeTaskAreas(task.areas);
   const environmentTagId = environment.tag?.id ?? "";
@@ -360,7 +388,9 @@ function AreaComparisonRow({
     task,
     areaStatuses,
     environmentTagId,
+    localEnvironmentTagId,
   );
+  const isOutOfScope = comparison.status === "out_of_scope";
   const requiresAttention = attentionStatuses.includes(
     comparison.status as ComparableTaskAreaStatus,
   );
@@ -381,6 +411,7 @@ function AreaComparisonRow({
             environment={environment}
             area={area}
             applicable={areas.includes(area)}
+            outOfScope={isOutOfScope}
             value={area === "frontend" ? frontendStatus : backendStatus}
             isSaving={savingStatusKeys.includes(
               `${task.id}:${environmentTagId}:${area}`,
@@ -403,6 +434,7 @@ function AreaStatusSelect({
   environment,
   area,
   applicable,
+  outOfScope,
   value,
   isSaving,
   onStatusChange,
@@ -411,12 +443,16 @@ function AreaStatusSelect({
   environment: TrackedEnvironmentColumn;
   area: TaskArea;
   applicable: boolean;
+  outOfScope: boolean;
   value?: TaskEnvironmentAreaStatus;
   isSaving: boolean;
   onStatusChange: AreaEnvironmentTrackingTableProps["onStatusChange"];
 }) {
   if (!applicable) {
     return <span className="text-sm text-muted-foreground">Não se aplica</span>;
+  }
+  if (outOfScope) {
+    return <span className="text-sm text-muted-foreground">Fora do escopo</span>;
   }
 
   return (

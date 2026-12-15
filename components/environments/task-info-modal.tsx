@@ -7,6 +7,12 @@ import { TaskGithubCell } from "@/components/tasks/task-github-cell";
 import { Button } from "@/components/ui/button";
 import { getExternalHref } from "@/lib/external-url";
 import { sanitizeTaskAreas, TASK_AREA_LABELS } from "@/lib/task-areas";
+import {
+  NOT_APPLICABLE_ENVIRONMENT_LABEL,
+  sanitizeEnvironmentScope,
+  TASK_ENVIRONMENT_SCOPE_LABELS,
+} from "@/lib/task-environment-scope";
+import { sanitizeTaskType, TASK_TYPE_LABELS } from "@/lib/task-types";
 import type { TagOptionRow, TaskStatusRow } from "@/types/database";
 
 type TaskInfoModalProps = {
@@ -18,6 +24,14 @@ type TaskInfoModalProps = {
 /** Exibe os detalhes operacionais da tarefa. Exemplo: <TaskInfoModal task={task} tags={tags} onClose={close} />. */
 export function TaskInfoModal({ task, tags, onClose }: TaskInfoModalProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const scope = sanitizeEnvironmentScope(task.environment_scope);
+  const targetTag = tags.find(
+    (tag) => tag.tipo === "ambiente" && tag.id === task.scope_environment_tag_id,
+  );
+  const scopeDescription =
+    scope === "single"
+      ? `${TASK_ENVIRONMENT_SCOPE_LABELS.single}: ${targetTag?.nome ?? "alvo não definido"}`
+      : TASK_ENVIRONMENT_SCOPE_LABELS[scope];
 
   useEffect(() => {
     closeButtonRef.current?.focus();
@@ -64,6 +78,10 @@ export function TaskInfoModal({ task, tags, onClose }: TaskInfoModalProps) {
         </div>
 
         <dl className="divide-y rounded-md border">
+          <TaskInfoRow
+            label="Tipo"
+            value={TASK_TYPE_LABELS[sanitizeTaskType(task.task_type)]}
+          />
           <TaskInfoRow label="Azure">
             <TaskReference text={task.azure} url={task.azure_url} />
           </TaskInfoRow>
@@ -93,8 +111,15 @@ export function TaskInfoModal({ task, tags, onClose }: TaskInfoModalProps) {
           <TaskInfoRow label="Status">
             <TaskTagBadge name={task.status} tags={tags} />
           </TaskInfoRow>
+          <TaskInfoRow label="Escopo" value={scopeDescription} />
           <TaskInfoRow label="Ambiente">
-            <TaskTagBadge name={task.ambiente} tags={tags} />
+            {scope === "none" ? (
+              <span className="text-muted-foreground">
+                {NOT_APPLICABLE_ENVIRONMENT_LABEL}
+              </span>
+            ) : (
+              <TaskTagBadge name={task.ambiente} tags={tags} />
+            )}
           </TaskInfoRow>
         </dl>
       </div>
