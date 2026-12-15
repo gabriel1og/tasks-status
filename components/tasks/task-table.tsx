@@ -13,9 +13,12 @@ import {
 } from "lucide-react";
 
 import {
+  ScopedEnvironmentSelect,
   selectInputClassName,
   SprintSelectField,
   TaskAreasField,
+  TaskEnvironmentScopeFields,
+  TaskTypeSelectField,
   type TaskFormChangeHandler,
   type TaskFormState,
 } from "@/components/tasks/task-form";
@@ -46,7 +49,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { findLocalEnvironmentTagId } from "@/lib/environment-tracking";
 import { sanitizeTaskAreas, TASK_AREA_LABELS } from "@/lib/task-areas";
+import {
+  getTaskEnvironmentDisplayName,
+  NOT_APPLICABLE_ENVIRONMENT_LABEL,
+  sanitizeEnvironmentScope,
+} from "@/lib/task-environment-scope";
+import { sanitizeTaskType, TASK_TYPE_LABELS } from "@/lib/task-types";
 import type {
   SprintRow,
   TagOptionRow,
@@ -132,6 +142,10 @@ export function TaskTable({
     () => buildTaskEnvironmentAvailability(taskEnvironmentStatuses),
     [taskEnvironmentStatuses],
   );
+  const localEnvironmentTagId = useMemo(
+    () => findLocalEnvironmentTagId(environmentTags),
+    [environmentTags],
+  );
   const visibleTasks = useMemo(
     () =>
       filterAndSortTasks(
@@ -140,8 +154,16 @@ export function TaskTable({
         sort,
         taskEnvironmentAvailability,
         showEnvironmentMonitor,
+        localEnvironmentTagId,
       ),
-    [filters, showEnvironmentMonitor, sort, taskEnvironmentAvailability, tasks],
+    [
+      filters,
+      localEnvironmentTagId,
+      showEnvironmentMonitor,
+      sort,
+      taskEnvironmentAvailability,
+      tasks,
+    ],
   );
   const hasActiveFilters = Object.values(filters).some(Boolean);
   const canShowActions = showEnvironmentMonitor || Boolean(onDelete && onEdit);
@@ -205,6 +227,7 @@ export function TaskTable({
                   key={task.id}
                   task={task}
                   tags={tags}
+                  environmentTags={environmentTags}
                   sprints={sprints}
                   showGithubInfo={showGithubInfo}
                   showEnvironmentMonitor={showEnvironmentMonitor}
@@ -298,7 +321,10 @@ function EditableTaskRow({
   return (
     <TableRow>
       <TableCell>
-        <Input value={taskForm.nome} onChange={(event) => onEditField("nome", event.target.value)} required />
+        <div className="space-y-2">
+          <Input value={taskForm.nome} onChange={(event) => onEditField("nome", event.target.value)} required />
+          <TaskTypeSelectField label="" value={taskForm.task_type} onChange={(value) => onEditField("task_type", value)} />
+        </div>
       </TableCell>
       <TableCell>
         <div className="space-y-2">
@@ -337,7 +363,20 @@ function EditableTaskRow({
         <TagSelectInput value={taskForm.status} options={statusTags} onChange={(value) => onEditField("status", value)} />
       </TableCell>
       <TableCell>
-        <TagSelectInput value={taskForm.ambiente} options={environmentTags} onChange={(value) => onEditField("ambiente", value)} />
+        <div className="min-w-40 space-y-2">
+          <TaskEnvironmentScopeFields
+            taskForm={taskForm}
+            environmentTags={environmentTags}
+            onFieldChange={onEditField}
+            compact
+          />
+          <ScopedEnvironmentSelect
+            label=""
+            taskForm={taskForm}
+            environmentTags={environmentTags}
+            onChange={(value) => onEditField("ambiente", value)}
+          />
+        </div>
       </TableCell>
       <TableCell>
         <div className="flex items-center gap-1">
@@ -359,6 +398,7 @@ function EditableTaskRow({
 function ReadonlyTaskRow({
   task,
   tags,
+  environmentTags,
   sprints,
   showGithubInfo,
   showEnvironmentMonitor,
@@ -371,6 +411,7 @@ function ReadonlyTaskRow({
 }: {
   task: TaskStatusRow;
   tags: TagOptionRow[];
+  environmentTags: TagOptionRow[];
   sprints: SprintRow[];
   showGithubInfo: boolean;
   showEnvironmentMonitor: boolean;
@@ -383,7 +424,10 @@ function ReadonlyTaskRow({
 }) {
   return (
     <TableRow>
-      <TableCell className="font-medium">{task.nome}</TableCell>
+      <TableCell className="font-medium">
+        {task.nome}
+        <TaskTypeLabel task={task} />
+      </TableCell>
       <TableCell><TaskTextLink text={task.azure} url={task.azure_url} /></TableCell>
       <TableCell><TaskIconLink label={`Abrir LiveOps de ${task.nome}`} url={task.liveops_url} /></TableCell>
       {showGithubInfo ? (
@@ -420,7 +464,9 @@ function ReadonlyTaskRow({
         )}
       </TableCell>
       <TableCell><TagBadge name={task.status} tags={tags} /></TableCell>
-      <TableCell><TagBadge name={task.ambiente} tags={tags} /></TableCell>
+      <TableCell>
+        <TaskEnvironmentCell task={task} tags={tags} environmentTags={environmentTags} />
+      </TableCell>
       {showEnvironmentMonitor || (onDelete && onEdit) ? (
         <TableCell>
           <div className="flex flex-wrap items-center gap-1">
@@ -479,6 +525,51 @@ function SortableTableHead({ field, sort, onSort }: { field: SortField; sort: So
   );
 }
 
+/** Destaca somente tipos diferentes de Desenvolvimento, que é o padrão. */
+function TaskTypeLabel({ task }: { task: TaskStatusRow }) {
+  const taskType = sanitizeTaskType(task.task_type);
+  if (taskType === "development") return null;
+
+  return (
+    <span className="block text-xs font-normal text-muted-foreground">
+      {TASK_TYPE_LABELS[taskType]}
+    </span>
+  );
+}
+
+function TaskEnvironmentCell({
+  task,
+  tags,
+  environmentTags,
+}: {
+  task: TaskStatusRow;
+  tags: TagOptionRow[];
+  environmentTags: TagOptionRow[];
+}) {
+  const scope = sanitizeEnvironmentScope(task.environment_scope);
+  if (scope === "none") {
+    return (
+      <span className="inline-flex rounded-md border border-dashed border-border px-2 py-1 text-xs font-medium text-muted-foreground">
+        {NOT_APPLICABLE_ENVIRONMENT_LABEL}
+      </span>
+    );
+  }
+
+  const targetTag = environmentTags.find(
+    (tag) => tag.id === task.scope_environment_tag_id,
+  );
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <TagBadge name={task.ambiente} tags={tags} />
+      {scope === "single" ? (
+        <span className={targetTag ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>
+          {targetTag ? `Ambiente único: ${targetTag.nome}` : "Ambiente único sem alvo"}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function TagSelectInput({ value, options, onChange }: { value: string; options: TagOptionRow[]; onChange: (value: string) => void }) {
   return (
     <select className={selectInputClassName} value={value} onChange={(event) => onChange(event.target.value)}>
@@ -499,19 +590,26 @@ function filterAndSortTasks(
   sort: SortState,
   environmentAvailability: TaskEnvironmentAvailability,
   showEnvironmentMonitor: boolean,
+  localEnvironmentTagId: string | null,
 ) {
   const query = normalizeValue(filters.query);
   const filteredTasks = tasks.filter((task) => {
     const matchesFields = (Object.keys(taskFieldLabels) as FilterableTaskField[]).every((field) => !normalizeValue(filters[field]) || normalizeValue(task[field]).includes(normalizeValue(filters[field])));
-    const matchesEnvironment = !showEnvironmentMonitor || taskMatchesAvailableEnvironment(task, environmentAvailability, filters.availableEnvironment);
-    return matchesFields && matchesEnvironment && (!query || (Object.keys(taskFieldLabels) as FilterableTaskField[]).some((field) => normalizeValue(task[field]).includes(query)));
+    const matchesType = !filters.task_type || sanitizeTaskType(task.task_type) === filters.task_type;
+    const matchesScope = !filters.environment_scope || sanitizeEnvironmentScope(task.environment_scope) === filters.environment_scope;
+    const matchesEnvironment = !showEnvironmentMonitor || taskMatchesAvailableEnvironment(task, environmentAvailability, filters.availableEnvironment, localEnvironmentTagId);
+    return matchesFields && matchesType && matchesScope && matchesEnvironment && (!query || (Object.keys(taskFieldLabels) as FilterableTaskField[]).some((field) => normalizeValue(task[field]).includes(query)));
   });
 
   if (!sort) return filteredTasks;
   return filteredTasks.map((task, index) => ({ task, index })).sort((left, right) => {
-    const comparison = taskCollator.compare(left.task[sort.field] || "", right.task[sort.field] || "");
+    const comparison = taskCollator.compare(getSortValue(left.task, sort.field), getSortValue(right.task, sort.field));
     return comparison === 0 ? left.index - right.index : sort.direction === "asc" ? comparison : -comparison;
   }).map(({ task }) => task);
+}
+
+function getSortValue(task: TaskStatusRow, field: SortField) {
+  return (field === "ambiente" ? getTaskEnvironmentDisplayName(task) : task[field]) || "";
 }
 
 function getNextSort(currentSort: SortState, field: SortField): SortState {

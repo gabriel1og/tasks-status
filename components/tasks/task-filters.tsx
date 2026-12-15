@@ -9,6 +9,11 @@ import {
 } from "@/components/tasks/task-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  TASK_ENVIRONMENT_SCOPE_LABELS,
+  TASK_ENVIRONMENT_SCOPES,
+} from "@/lib/task-environment-scope";
+import { TASK_TYPE_LABELS, TASK_TYPES } from "@/lib/task-types";
 import type { SprintRow, TagOptionRow } from "@/types/database";
 
 export type TaskFilterState = {
@@ -17,6 +22,8 @@ export type TaskFilterState = {
   sprint: string;
   status: string;
   ambiente: string;
+  task_type: string;
+  environment_scope: string;
   availableEnvironment: string;
   query: string;
 };
@@ -27,6 +34,8 @@ export const emptyTaskFilters: TaskFilterState = {
   sprint: "",
   status: "",
   ambiente: "",
+  task_type: "",
+  environment_scope: "",
   availableEnvironment: "",
   query: "",
 };
@@ -100,6 +109,34 @@ export function TaskFilters({
           onChange={(value) => onChange("status", value)}
         />
       </div>
+      <Field label="Tipo" className="min-w-40 flex-1">
+        <select
+          className={selectInputClassName}
+          value={filters.task_type}
+          onChange={(event) => onChange("task_type", event.target.value)}
+        >
+          <option value="">Todos</option>
+          {TASK_TYPES.map((taskType) => (
+            <option key={taskType} value={taskType}>
+              {TASK_TYPE_LABELS[taskType]}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Escopo de ambientes" className="min-w-40 flex-1">
+        <select
+          className={selectInputClassName}
+          value={filters.environment_scope}
+          onChange={(event) => onChange("environment_scope", event.target.value)}
+        >
+          <option value="">Todos</option>
+          {TASK_ENVIRONMENT_SCOPES.map((scope) => (
+            <option key={scope} value={scope}>
+              {TASK_ENVIRONMENT_SCOPE_LABELS[scope]}
+            </option>
+          ))}
+        </select>
+      </Field>
       <div className="min-w-48 flex-1">
         <TagSelectField
           label="Ambiente atual"

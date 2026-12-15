@@ -11,9 +11,31 @@ import type {
   SprintRow,
   TagOptionRow,
   TaskArea,
+  TaskEnvironmentScope,
   TaskStatusInsert,
   TaskStatusRow,
+  TaskType,
 } from "@/types/database";
+import {
+  findLocalEnvironmentTagId,
+  getSingleScopeTargetTags,
+} from "@/lib/environment-tracking";
+import {
+  DEFAULT_TASK_ENVIRONMENT_SCOPE,
+  isEnvironmentTagInTaskScope,
+  NOT_APPLICABLE_ENVIRONMENT_LABEL,
+  normalizeTaskEnvironmentFields,
+  sanitizeEnvironmentScope,
+  TASK_ENVIRONMENT_SCOPE_LABELS,
+  TASK_ENVIRONMENT_SCOPES,
+} from "@/lib/task-environment-scope";
+import {
+  DEFAULT_TASK_TYPE,
+  getSuggestedEnvironmentScope,
+  sanitizeTaskType,
+  TASK_TYPE_LABELS,
+  TASK_TYPES,
+} from "@/lib/task-types";
 import {
   createEmptyTaskGithubReference,
   getEditableTaskGithubReferences,
@@ -31,7 +53,11 @@ export type TaskFormState = Pick<
   | "sprint_id"
   | "status"
   | "ambiente"
->;
+> &
+  Pick<
+    TaskStatusRow,
+    "task_type" | "environment_scope" | "scope_environment_tag_id"
+  >;
 
 export const emptyTaskForm: TaskFormState = {
   nome: "",
@@ -43,7 +69,53 @@ export const emptyTaskForm: TaskFormState = {
   sprint_id: null,
   status: "",
   ambiente: "",
+  task_type: DEFAULT_TASK_TYPE,
+  environment_scope: DEFAULT_TASK_ENVIRONMENT_SCOPE,
+  scope_environment_tag_id: null,
 };
+
+const environmentScopeFormFields: Array<keyof TaskFormState> = [
+  "task_type",
+  "environment_scope",
+  "scope_environment_tag_id",
+];
+
+/**
+ * Aplica uma alteração e mantém tipo, escopo, alvo e ambiente coerentes.
+ * Trocar o tipo aplica o escopo sugerido; o usuário pode ajustá-lo depois.
+ * Exemplo: updateTaskForm(form, "task_type", "documentation", environmentTags).
+ */
+export function updateTaskForm<Field extends keyof TaskFormState>(
+  form: TaskFormState,
+  field: Field,
+  value: TaskFormState[Field],
+  environmentTags: TagOptionRow[],
+): TaskFormState {
+  const nextForm: TaskFormState = { ...form, [field]: value };
+
+  if (field === "task_type") {
+    nextForm.environment_scope = getSuggestedEnvironmentScope(
+      value as TaskType,
+    );
+  }
+  if (!environmentScopeFormFields.includes(field)) {
+    return nextForm;
+  }
+
+  return normalizeTaskEnvironmentFields(
+    nextForm,
+    environmentTags,
+    findLocalEnvironmentTagId(environmentTags),
+  );
+}
+
+/** Valida regras que o formulário não garante sozinho. Exemplo: getTaskFormValidationError(form). */
+export function getTaskFormValidationError(form: TaskFormState): string {
+  return sanitizeEnvironmentScope(form.environment_scope) === "single" &&
+    !form.scope_environment_tag_id
+    ? "Selecione o ambiente alvo da tarefa de ambiente único."
+    : "";
+}
 
 export const selectInputClassName =
   "h-10 w-full rounded-md border border-input bg-secondary px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -168,6 +240,16 @@ export function CreateTaskModal({
                 onChange={(value) => onFieldChange("sprint_id", value)}
               />
             ) : null}
+            <TaskTypeSelectField
+              label="Tipo"
+              value={taskForm.task_type}
+              onChange={(value) => onFieldChange("task_type", value)}
+            />
+            <TaskEnvironmentScopeFields
+              taskForm={taskForm}
+              environmentTags={environmentTags}
+              onFieldChange={onFieldChange}
+            />
             {!isFutureTask ? (
               <>
                 <TagSelectField
@@ -176,10 +258,10 @@ export function CreateTaskModal({
                   options={statusTags}
                   onChange={(value) => onFieldChange("status", value)}
                 />
-                <TagSelectField
-                  label="Ambiente"
-                  value={taskForm.ambiente}
-                  options={environmentTags}
+                <ScopedEnvironmentSelect
+                  label="Ambiente atual"
+                  taskForm={taskForm}
+                  environmentTags={environmentTags}
                   onChange={(value) => onFieldChange("ambiente", value)}
                 />
               </>
@@ -305,7 +387,154 @@ export function getTaskFormState(
     sprint_id: task.sprint_id ?? matchingSprint?.id ?? null,
     status: task.status,
     ambiente: task.ambiente,
+    task_type: sanitizeTaskType(task.task_type),
+    environment_scope: sanitizeEnvironmentScope(task.environment_scope),
+    scope_environment_tag_id: task.scope_environment_tag_id ?? null,
   };
+}
+
+/** Seleciona o tipo da tarefa. Exemplo: <TaskTypeSelectField label="Tipo" value={type} onChange={setType} />. */
+export function TaskTypeSelectField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: TaskType;
+  onChange: (value: TaskType) => void;
+}) {
+  const typeSelect = (
+    <select
+      className={selectInputClassName}
+      value={value}
+      onChange={(event) => onChange(event.target.value as TaskType)}
+      aria-label={label ? undefined : "Tipo da tarefa"}
+    >
+      {TASK_TYPES.map((taskType) => (
+        <option key={taskType} value={taskType}>
+          {TASK_TYPE_LABELS[taskType]}
+        </option>
+      ))}
+    </select>
+  );
+
+  return label ? <Field label={label}>{typeSelect}</Field> : typeSelect;
+}
+
+/**
+ * Escopo de ambientes e, no ambiente único, o ambiente alvo.
+ * Exemplo: <TaskEnvironmentScopeFields taskForm={form} environmentTags={tags} onFieldChange={change} />.
+ */
+export function TaskEnvironmentScopeFields({
+  taskForm,
+  environmentTags,
+  onFieldChange,
+  compact = false,
+}: {
+  taskForm: TaskFormState;
+  environmentTags: TagOptionRow[];
+  onFieldChange: TaskFormChangeHandler;
+  compact?: boolean;
+}) {
+  const scope = sanitizeEnvironmentScope(taskForm.environment_scope);
+  const targetTags = getSingleScopeTargetTags(environmentTags);
+  const scopeSelect = (
+    <select
+      className={selectInputClassName}
+      value={scope}
+      onChange={(event) =>
+        onFieldChange(
+          "environment_scope",
+          event.target.value as TaskEnvironmentScope,
+        )
+      }
+      aria-label={compact ? "Escopo de ambientes" : undefined}
+    >
+      {TASK_ENVIRONMENT_SCOPES.map((option) => (
+        <option key={option} value={option}>
+          {TASK_ENVIRONMENT_SCOPE_LABELS[option]}
+        </option>
+      ))}
+    </select>
+  );
+  const targetSelect =
+    scope === "single" ? (
+      <select
+        className={selectInputClassName}
+        value={taskForm.scope_environment_tag_id ?? ""}
+        onChange={(event) =>
+          onFieldChange("scope_environment_tag_id", event.target.value || null)
+        }
+        aria-label={compact ? "Ambiente alvo" : undefined}
+        required
+      >
+        <option value="">Selecione o alvo</option>
+        {targetTags.map((tag) => (
+          <option key={tag.id} value={tag.id}>
+            {tag.nome}
+          </option>
+        ))}
+      </select>
+    ) : null;
+
+  if (compact) {
+    return (
+      <>
+        {scopeSelect}
+        {targetSelect}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Field label="Escopo de ambientes">{scopeSelect}</Field>
+      {targetSelect ? <Field label="Ambiente alvo">{targetSelect}</Field> : null}
+    </>
+  );
+}
+
+/**
+ * Ambiente atual limitado ao escopo; sem ambiente, mostra "Não se aplica".
+ * Exemplo: <ScopedEnvironmentSelect label="Ambiente atual" taskForm={form} environmentTags={tags} onChange={change} />.
+ */
+export function ScopedEnvironmentSelect({
+  label,
+  taskForm,
+  environmentTags,
+  onChange,
+}: {
+  label: string;
+  taskForm: TaskFormState;
+  environmentTags: TagOptionRow[];
+  onChange: (value: string) => void;
+}) {
+  const isNotApplicable =
+    sanitizeEnvironmentScope(taskForm.environment_scope) === "none";
+  const localEnvironmentTagId = findLocalEnvironmentTagId(environmentTags);
+  const options = environmentTags.filter((tag) =>
+    isEnvironmentTagInTaskScope(taskForm, tag.id, localEnvironmentTagId),
+  );
+  const environmentSelect = (
+    <select
+      className={selectInputClassName}
+      value={isNotApplicable ? "" : taskForm.ambiente}
+      onChange={(event) => onChange(event.target.value)}
+      disabled={isNotApplicable}
+      aria-label={label ? undefined : "Ambiente atual"}
+    >
+      <option value="">
+        {isNotApplicable ? NOT_APPLICABLE_ENVIRONMENT_LABEL : "Selecione"}
+      </option>
+      {options.map((option) => (
+        <option key={option.id} value={option.nome}>
+          {option.nome}
+        </option>
+      ))}
+    </select>
+  );
+
+  return label ? <Field label={label}>{environmentSelect}</Field> : environmentSelect;
 }
 
 /** Edita as áreas participantes da tarefa. Exemplo: <TaskAreasField areas={areas} onChange={setAreas} />. */

@@ -8,14 +8,19 @@ import {
   CreateTaskModal,
   emptyTaskForm,
   getTaskFormState,
+  getTaskFormValidationError,
+  updateTaskForm,
   type TaskFormState,
 } from "@/components/tasks/task-form";
 import { TaskTable } from "@/components/tasks/task-table";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { buildDefaultTags } from "@/lib/default-tags";
+import { findLocalEnvironmentTagId } from "@/lib/environment-tracking";
 import { getRequestErrorFeedback } from "@/lib/request-feedback";
 import { sanitizeTaskAreas } from "@/lib/task-areas";
+import { normalizeTaskEnvironmentFields } from "@/lib/task-environment-scope";
+import { sanitizeTaskType } from "@/lib/task-types";
 import { sanitizeTaskGithubReferences } from "@/lib/task-github";
 import { supabase } from "@/lib/supabase";
 import type {
@@ -202,15 +207,24 @@ export function TaskWorkspace({
 
   async function createTask(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setFeedback("");
+    const validationError = getTaskFormValidationError(taskForm);
+    setFeedback(validationError);
+    if (validationError) {
+      return;
+    }
     setIsSaving(true);
 
+    // Tarefas futuras partem do Local, exceto quando o escopo dispensa ambiente.
     const createTaskForm = isFutureWorkspace
-      ? {
-          ...taskForm,
-          status: futureTaskInitialStatus,
-          ambiente: futureTaskInitialEnvironment,
-        }
+      ? normalizeTaskEnvironmentFields(
+          {
+            ...taskForm,
+            status: futureTaskInitialStatus,
+            ambiente: futureTaskInitialEnvironment,
+          },
+          environmentTags,
+          findLocalEnvironmentTagId(environmentTags),
+        )
       : taskForm;
     const payload = buildTaskPayload(
       user.id,
@@ -252,7 +266,11 @@ export function TaskWorkspace({
       return;
     }
 
-    setFeedback("");
+    const validationError = getTaskFormValidationError(editTaskForm);
+    setFeedback(validationError);
+    if (validationError) {
+      return;
+    }
     setIsSaving(true);
     const previousTask = tasks.find((task) => task.id === editingTaskId);
     const payload = buildTaskPayload(
@@ -492,14 +510,18 @@ export function TaskWorkspace({
     field: Field,
     value: TaskFormState[Field],
   ) {
-    setTaskForm((currentForm) => ({ ...currentForm, [field]: value }));
+    setTaskForm((currentForm) =>
+      updateTaskForm(currentForm, field, value, environmentTags),
+    );
   }
 
   function setEditTaskField<Field extends keyof TaskFormState>(
     field: Field,
     value: TaskFormState[Field],
   ) {
-    setEditTaskForm((currentForm) => ({ ...currentForm, [field]: value }));
+    setEditTaskForm((currentForm) =>
+      updateTaskForm(currentForm, field, value, environmentTags),
+    );
   }
 
   function openCreateTaskModal() {
@@ -564,6 +586,12 @@ function buildTaskPayload(
   isFuture: boolean,
 ): TaskStatusInsert {
   const sprint = sprints.find((currentSprint) => currentSprint.id === form.sprint_id);
+  const environmentFields = normalizeTaskEnvironmentFields(
+    form,
+    environmentTags,
+    findLocalEnvironmentTagId(environmentTags),
+  );
+  const hasEnvironment = environmentFields.environment_scope !== "none";
 
   return {
     user_id: userId,
@@ -577,6 +605,12 @@ function buildTaskPayload(
     sprint: isFuture ? "" : (sprint?.nome ?? ""),
     is_future: isFuture,
     status: form.status || statusTags[0]?.nome || "",
-    ambiente: form.ambiente || environmentTags[0]?.nome || "",
+    // Sem ambiente aplicável, o texto fica vazio em vez de herdar a primeira tag.
+    ambiente: hasEnvironment
+      ? environmentFields.ambiente || environmentTags[0]?.nome || ""
+      : "",
+    task_type: sanitizeTaskType(form.task_type),
+    environment_scope: environmentFields.environment_scope,
+    scope_environment_tag_id: environmentFields.scope_environment_tag_id,
   };
 }
